@@ -19,21 +19,16 @@ class PromptTests(unittest.TestCase):
         o,d,m,_=f.pull_setup(__import__('random').Random(1))
         for side in (0,1):
             rules,state,menu=f.render_llm_messages(o,d,side,0,3,m)
-            self.assertIn('RULES',rules);self.assertIn('19 E',state);self.assertIn('Return only named-field JSON',state)
-            self.assertIn('catch',state)
-    def test_v2_rows_match_concrete_v1(self):
-        import re,random
-        o,d,m,_=f.pull_setup(random.Random(1))
-        old,_=f.render_llm_prompt(o,d,0,0,3,m)
-        _,state,_=f.render_llm_messages(o,d,0,0,3,m)
-        for line in old.splitlines():
-            match=re.match(r'([BC] \w+ -> \[.*?\]) \| ([0-9.]+) / ([0-9.]+) / ([0-9.]+)',line)
-            if match and 'get_open' not in match[1]:
-                row=next(v for v in state.splitlines() if v.startswith(match[1]+' |'))
-                values=[float(v) for v in match.groups()[1:]]
-                self.assertIn('catch '+format(values[0],'.0%'),row)
-                self.assertIn('drop '+format(values[1],'.0%'),row)
-                self.assertIn('int '+format(values[2],'.0%'),row)
+            self.assertIn('RULES',rules);self.assertIn('19 E',state);self.assertIn('Answer: {',state)
+            self.assertNotIn('catch',state);self.assertNotIn('get_open',state)
+    def test_v2_lists_only_legal_moves_no_odds(self):
+        o=[[7,2],[3,5],[0,19]];d=[[4,8],[3,8],[7,5]]
+        _,state,menu=f.render_llm_messages(o,d,0,0,3,[2,1,0])
+        self.assertNotIn('%',state);self.assertNotIn('get_open',menu['C'])
+        self.assertEqual(menu['C']['NW'],[0,19]);self.assertEqual(menu['C']['SE'],[1,18]);self.assertIn('C at [0, 19] can move: stay, S, SE, E.',state)
+        _,state,menu=f.render_llm_messages(o,d,0,2,3,[2,1,0])
+        self.assertIn('must throw',state)
+    def test_effort_flag_absent_by_default(self):
         session=LearningSession('haiku')
         with patch('subprocess.run',side_effect=mock_cli) as call:session.request('hello')
         self.assertNotIn('--effort',call.call_args.args[0])
@@ -101,7 +96,7 @@ class FreeDefenseTests(unittest.TestCase):
         for token in ('get_open','tight_front','switch_D2','north'):
             with self.assertRaises(KeyError):self.request(dict(D1=token,D2='stay',D3='stay'))
         self.d=[[0,0],[3,7],[6,4]]
-        with self.assertRaises(KeyError):self.request(dict(D1='SW',D2='stay',D3='stay'))
+        result,_,_=self.request(dict(D1='SW',D2='stay',D3='stay'));self.assertEqual(result[1][0],[0,0])  # off-field acts as blocked
         with self.assertRaises(KeyError):self.request(dict(move_B='get_open',move_C='stay',action='hold'),side=0)
     def test_v1_source_unchanged(self):
         import inspect

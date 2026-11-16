@@ -333,67 +333,45 @@ def render_llm_prompt(o,d,side,c,max_hold,marks,score=None,target=10,defense_inf
     lines.append('Return only named-field JSON, for example: '+json.dumps(example))
     return '\n'.join(lines),menu
 
-RULES = """RULES: Coach your team to maximize point differential against a computer coach that plans ahead.
-The field is 10 columns by 20 rows, each square 5 yards. Offense attacks upward; catches in endzone rows 17-19 score. On turnovers the field rotates 180 degrees so the new offense attacks upward.
-Turns alternate: offense moves B and C then holds or throws; defense moves all three defenders. A holds the disc and cannot move. Others move at most one square, diagonals included. Blocked moves stay; collisions resolve B then C or defender 1 then 2 then 3. The catcher becomes A.
-Holding has no immediate cost: receivers still move and there is no throw risk. The counter resets on catches; normally the third offensive decision must throw. The STATE gives the actual limit and legality. A game is first to 10 points; after a score the scorer pulls and the other team starts near its own goal line.
-Catch odds fall with throw distance. Defenders near the receiver reduce them; a defender in front (toward the thrower) hurts about four times as much as one behind. Defenders in the throwing lane add interception risk. The force-flick marker seals the holder's left after catches; break throws have a catch penalty. Listed odds include these effects.
-A drop gives the opponent the disc at the intended receiver; an interception gives it at that defender. A turnover deep in your own half gives the opponent a short route to score. The listed drop distance is how many yards the opponent must go to score after picking up at that square.
-On defense move each defender one square in any direction or stay; marks are fixed per possession and shown for reference.
-Choose only listed intents or directions. Return only named-field JSON using the STATE example."""
+RULES = """RULES: You coach a 3-player Ultimate Frisbee team against another coach. Score more points than it.
+The field is 10 columns by 20 rows; each square is 5 yards. The offense always attacks upward; a catch in the endzone (rows 17-19) scores. A game is first to 10 points. After a score the other team gets the disc near its own goal line.
+Turns alternate. Offense: A holds the disc and cannot move; B and C each move one square (any direction, diagonals included) or stay; then A throws to B, throws to C, or holds. A may hold at most twice in a row: the third decision after a catch must be a throw. The catcher becomes the new A.
+Defense: each defender moves one square in any direction or stays. Two players cannot share a square; a blocked move stays put.
+Directions: N = up (toward the endzone, row +1), S = down, E = right (column +1), W = left; NE, NW, SE, SW are diagonals.
+A throw is caught with a probability that falls with distance (about 97% at 10 yards, 83% at 40, 58% at 60) and is lowered by defenders within 3 squares of the receiver, more if the defender is between the receiver and the thrower. Defenders on the throwing line can intercept.
+A failed throw is a turnover: the other team gets the disc where it fell (or where it was intercepted), and the field turns around so they attack upward.
+Answer with only the JSON shown at the end of each turn."""
 
 def render_llm_messages(o,d,side,c,max_hold,marks,score=None,target=10,defense_info=None,team=None):
-    old,menu=render_llm_prompt(o,d,side,c,max_hold,marks,score,target,defense_info,team)
-    lines=['STATE: you coach '+('OFFENSE' if side==0 else 'DEFENSE'), '    '+ ' '.join(str(x) for x in range(10))]
+    _,menu=render_llm_prompt(o,d,side,c,max_hold,marks,score,target,defense_info,team)
+    lines=['STATE: you coach '+('OFFENSE' if side==0 else 'DEFENSE'), '    '+' '.join(str(x) for x in range(10))]
     for y in range(19,-1,-1):
         cells=['.']*10
         for label,q in list(zip('ABC',o))+list(zip('123',d)):
             if q[1]==y:cells[q[0]]=label
         lines.append(f'{y:2d} '+('E' if y>=17 else ' ')+' '+' '.join(cells))
-    lines.append('Squares are [column, row]; '+('A/B/C your offense (A has the disc), 1/2/3 defenders' if side==0 else "A/B/C are the opponent's offense (A has the disc); 1/2/3 are your defenders")+', E = scoring endzone rows.')
-    lines += [f'Score (team 0, team 1): {score or [0,0]}; target {target}. Your team: {team}; your side: {"offense" if side==0 else "defense"}.',
-              f'A holds at {o[0]}, {max(0,17-o[0][1])*5} yards to endzone. Hold count {c}; decision {c+1}/{max_hold}; hold '+('ILLEGAL (forced throw).' if c>=max_hold-1 else 'legal.')]
-    for k in range(3):lines.append(f'{k+1} at {d[k]} marks {"ABC"[marks[k]]}.'+(f' If {k+1} intercepts here they need {max(0,d[k][1]-2)*5} yd.' if side==0 else ''))
-    for r in (1,2):
-        distances=[math.dist(o[r],q) for q in d];k=min(range(3),key=distances.__getitem__)
-        dot=sum((d[k][i]-o[r][i])*(o[0][i]-o[r][i]) for i in (0,1))
-        lines.append(f'{"ABC"[r]} nearest defender {k+1}: {distances[k]:.1f} squares ({distances[k]*5:.1f} yards), '+('in front' if dot>=0 else 'behind')+'.')
+    lines.append('Squares are [column, row]. '+('A/B/C = your players (A has the disc); 1/2/3 = defenders' if side==0 else 'A/B/C = their players (A has the disc); 1/2/3 = your defenders')+'; E = endzone rows.')
+    sc=score or [0,0];mine=sc[team] if team in (0,1) else sc[0];theirs=sc[1-team] if team in (0,1) else sc[1]
+    holds_left=max_hold-1-c
+    lines.append(f'Score: you {mine}, them {theirs} (first to {target}). '+('A must throw this turn.' if holds_left<=0 else f'A can hold {holds_left} more time'+('s' if holds_left>1 else '')+'.'))
+    def legal(p):
+        return [n for n,delta in zip(j.INTENTS[:-1],j.DIRECTIONS) if 0<=p[0]+delta[0]<10 and 0<=p[1]+delta[1]<20]
     if side==0:
-        _,outcomes=offense_menu(o,d)
-        lines.append('If dropped they need N yd: the opponent picks up at that square and must go N yards to score. Interceptions are picked up at the intercepting defender.')
-        def row(label,intent,result):
-            r='ABC'.index(label);q=result['o'][r];v=result['throws'][label];gain=q[1]-o[0][1]
-            return f'{label} {intent} -> {q} | catch {v["p_catch"]:.0%}, drop {v["drop"]:.0%}, int {v["interception"]:.0%} | {gain:+d} rows'+(' | SCORES' if q[1]>=17 else '')+f' | if dropped they need {max(0,q[1]-2)*5} yd'
-        for label in ('B','C'):
-            for intent in j.INTENTS[:-1]:
-                result=outcomes[intent,'stay'] if label=='B' else outcomes['stay',intent]
-                text=row(label,intent,result);lines.append(text)
-        lines.append('Base rows assume the other receiver stays; intents choose the listed resulting square.')
-        corrections=[]
-        for (b,ci),result in outcomes.items():
-            if 'get_open' in (b,ci):continue
-            for label,r,base in [('B',1,outcomes[b,'stay']),('C',2,outcomes['stay',ci])]:
-                if result['o'][r]!=base['o'][r]:corrections.append(f'Joint move_B={b}, move_C={ci}: '+row(label,b if label=='B' else ci,result))
-        if corrections:lines+=['Joint collision corrections (override base rows):']+corrections
-        lines.extend(v.replace('get_open','stay') for v in old.splitlines() if v.startswith(('Hold:', 'Choose move_B', 'Return only')))
-        menu={label:{intent:q for intent,q in choices.items() if intent!='get_open'} for label,choices in menu.items()}
+        for r,label in ((1,'B'),(2,'C')):lines.append(f'{label} at {o[r]} can move: '+', '.join(legal(o[r]))+'.')
+        actions='throw_B, throw_C' if holds_left<=0 else 'throw_B, throw_C, hold'
+        lines.append(f'A at {o[0]} can: {actions} (after B and C move).')
+        lines.append('Answer: {"move_B": "N", "move_C": "stay", "action": "'+('throw_B' if holds_left<=0 else 'hold')+'"}')
+        # Off-field directions are not listed; if chosen anyway they act as a blocked move (stay).
+        menu={label:{n:([o[r][0]+int(delta[0]),o[r][1]+int(delta[1])] if n in legal(o[r]) else o[r][:]) for n,delta in zip(j.INTENTS[:-1],j.DIRECTIONS)} for r,label in ((1,'B'),(2,'C'))}
     else:
-        for r in (1,2):
-            probability,_=throw_model(np.array(o)[None],np.array(d)[None],r)
-            lines.append(f'Current threat: A to {"ABC"[r]} now catches {float(probability[0]):.0%}.')
         menu={}
-        lines.append('Moves (other defenders stay; joint collisions resolve D1 then D2 then D3, blocked moves stay):')
         for k in range(3):
             label=f'D{k+1}';menu[label]={}
             for direction,delta in zip(j.INTENTS[:-1],j.DIRECTIONS):
                 q=(np.array(d[k])+delta).tolist()
-                if not (0<=q[0]<10 and 0<=q[1]<20):continue
-                menu[label][direction]=q
-                proposed=[p[:] for p in d];proposed[k]=q
-                _,resolved=u.resolve([p[:] for p in o],proposed,1,o,d)
-                probs=[float(throw_model(np.array(o)[None],np.array(resolved)[None],r)[0][0]) for r in (1,2)]
-                lines.append(f'{label} {direction} -> {resolved[k]} | if A throws to B now: catch {probs[0]:.0%}; to C: {probs[1]:.0%}')
-        lines.append('Return only named-field JSON, for example: {"D1": "N", "D2": "stay", "D3": "SW"}')
+                menu[label][direction]=q if 0<=q[0]<10 and 0<=q[1]<20 else d[k][:]
+            lines.append(f'{k+1} at {d[k]} can move: '+', '.join(legal(d[k]))+'.')
+        lines.append('Answer: {"D1": "N", "D2": "stay", "D3": "SW"}')
     return RULES,'\n'.join(lines),menu
 
 def llm(o,d,side,c,max_hold,marks,model,out,score=None,target=10,action_info=None,defense_info=None,team=None,session=None,prompt_version="v2",effort=None):
