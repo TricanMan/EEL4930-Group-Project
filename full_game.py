@@ -339,8 +339,8 @@ Turns alternate: offense moves B and C then holds or throws; defense moves all t
 Holding has no immediate cost: receivers still move and there is no throw risk. The counter resets on catches; normally the third offensive decision must throw. The STATE gives the actual limit and legality. A game is first to 10 points; after a score the scorer pulls and the other team starts near its own goal line.
 Catch odds fall with throw distance. Defenders near the receiver reduce them; a defender in front (toward the thrower) hurts about four times as much as one behind. Defenders in the throwing lane add interception risk. The force-flick marker seals the holder's left after catches; break throws have a catch penalty. Listed odds include these effects.
 A drop gives the opponent the disc at the intended receiver; an interception gives it at that defender. A turnover deep in your own half gives the opponent a short route to score. The listed drop distance is how many yards the opponent must go to score after picking up at that square.
-Defensive modes: tight_front guards the thrower side of your mark; tight_behind guards behind the mark; trail follows the mark's current side; poach_lane guards the mark-to-holder midpoint; poach_deep guards deep space near the endzone; double_B and double_C leave your mark to double that receiver. Leaving a mark gives up tight coverage there. Switches exchange assignments and require reciprocal choices, at most one pair.
-Choose only listed intents or modes. Return only named-field JSON using the STATE example."""
+On defense move each defender one square in any direction or stay; marks are fixed per possession and shown for reference.
+Choose only listed intents or directions. Return only named-field JSON using the STATE example."""
 
 def render_llm_messages(o,d,side,c,max_hold,marks,score=None,target=10,defense_info=None,team=None):
     old,menu=render_llm_prompt(o,d,side,c,max_hold,marks,score,target,defense_info,team)
@@ -365,25 +365,35 @@ def render_llm_messages(o,d,side,c,max_hold,marks,score=None,target=10,defense_i
             r='ABC'.index(label);q=result['o'][r];v=result['throws'][label];gain=q[1]-o[0][1]
             return f'{label} {intent} -> {q} | catch {v["p_catch"]:.0%}, drop {v["drop"]:.0%}, int {v["interception"]:.0%} | {gain:+d} rows'+(' | SCORES' if q[1]>=17 else '')+f' | if dropped they need {max(0,q[1]-2)*5} yd'
         for label in ('B','C'):
-            for intent in j.INTENTS:
+            for intent in j.INTENTS[:-1]:
                 result=outcomes[intent,'stay'] if label=='B' else outcomes['stay',intent]
                 text=row(label,intent,result);lines.append(text)
-        lines.append('Base rows assume the other receiver stays; intents choose the listed resulting square. get_open favors separation with slight upward preference.')
+        lines.append('Base rows assume the other receiver stays; intents choose the listed resulting square.')
         corrections=[]
         for (b,ci),result in outcomes.items():
+            if 'get_open' in (b,ci):continue
             for label,r,base in [('B',1,outcomes[b,'stay']),('C',2,outcomes['stay',ci])]:
                 if result['o'][r]!=base['o'][r]:corrections.append(f'Joint move_B={b}, move_C={ci}: '+row(label,b if label=='B' else ci,result))
         if corrections:lines+=['Joint collision corrections (override base rows):']+corrections
-        lines.extend(v for v in old.splitlines() if v.startswith(('Hold:', 'Choose move_B', 'Return only')))
+        lines.extend(v.replace('get_open','stay') for v in old.splitlines() if v.startswith(('Hold:', 'Choose move_B', 'Return only')))
+        menu={label:{intent:q for intent,q in choices.items() if intent!='get_open'} for label,choices in menu.items()}
     else:
         for r in (1,2):
             probability,_=throw_model(np.array(o)[None],np.array(d)[None],r)
             lines.append(f'Current threat: A to {"ABC"[r]} now catches {float(probability[0]):.0%}.')
-        descriptions={'tight_front':'guard front','tight_behind':'guard behind','trail':'follow mark','poach_lane':'guard lane','poach_deep':'guard deep','double_B':'double B','double_C':'double C'}
-        for line in old.splitlines()[next(i for i,v in enumerate(old.splitlines()) if v.startswith('Per-defender')):]:
-            if line.startswith('D') and ' -> ' in line and ': ' in line:
-                mode=line.split()[1]; line=line.split(': ',1)[0]+': '+descriptions.get(mode,'switch marks')+'.'
-            lines.append(line)
+        menu={}
+        lines.append('Moves (other defenders stay; joint collisions resolve D1 then D2 then D3, blocked moves stay):')
+        for k in range(3):
+            label=f'D{k+1}';menu[label]={}
+            for direction,delta in zip(j.INTENTS[:-1],j.DIRECTIONS):
+                q=(np.array(d[k])+delta).tolist()
+                if not (0<=q[0]<10 and 0<=q[1]<20):continue
+                menu[label][direction]=q
+                proposed=[p[:] for p in d];proposed[k]=q
+                _,resolved=u.resolve([p[:] for p in o],proposed,1,o,d)
+                probs=[float(throw_model(np.array(o)[None],np.array(resolved)[None],r)[0][0]) for r in (1,2)]
+                lines.append(f'{label} {direction} -> {resolved[k]} | if A throws to B now: catch {probs[0]:.0%}; to C: {probs[1]:.0%}')
+        lines.append('Return only named-field JSON, for example: {"D1": "N", "D2": "stay", "D3": "SW"}')
     return RULES,'\n'.join(lines),menu
 
 def llm(o,d,side,c,max_hold,marks,model,out,score=None,target=10,action_info=None,defense_info=None,team=None,session=None,prompt_version="v2",effort=None):
@@ -401,7 +411,7 @@ def llm(o,d,side,c,max_hold,marks,model,out,score=None,target=10,action_info=Non
             y=[menu[f'D{k+1}'][answer[f'D{k+1}']] for k in range(3)];x=[p[:] for p in o];m=marks[:];r=0
             for k in range(3):
                 token=answer[f'D{k+1}']
-                if token.startswith('switch_D'):
+                if prompt_version=='v1' and token.startswith('switch_D'):
                     partner=int(token[-1])-1
                     if partner==k or answer[f'D{partner+1}']!=f'switch_D{k+1}':raise ValueError('nonreciprocal switch')
                     m[k]=marks[partner]

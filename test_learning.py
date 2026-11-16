@@ -10,7 +10,7 @@ def cli(args,**kwargs):
     if 'Point result:' in prompt:answer='OK'
     elif 'Game summary:' in prompt:answer='- Advance safely.\n- Watch the lane.'
     elif 'you coach OFFENSE' in prompt:answer=json.dumps(dict(move_B='N',move_C='N',action='throw_C'))
-    else:answer=json.dumps(dict(D1='tight_front',D2='poach_lane',D3='double_C'))
+    else:answer=json.dumps(dict(D1='stay',D2='stay',D3='stay'))
     flag='--resume' if '--resume' in args else '--session-id'
     return SimpleNamespace(stdout=json.dumps(dict(result=answer,session_id=args[args.index(flag)+1])))
 

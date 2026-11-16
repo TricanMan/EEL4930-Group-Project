@@ -11,7 +11,7 @@ def mock_cli(args,**kwargs):
     if 'Point result:' in text:answer='OK'
     elif 'Game summary:' in text:answer='- Advance safely'
     elif 'you coach OFFENSE' in text:answer=json.dumps(dict(move_B='N',move_C='N',action='throw_C'))
-    else:answer=json.dumps(dict(D1='tight_front',D2='poach_lane',D3='double_C'))
+    else:answer=json.dumps(dict(D1='stay',D2='stay',D3='stay'))
     return SimpleNamespace(stdout=json.dumps(dict(result=answer)))
 
 class PromptTests(unittest.TestCase):
@@ -28,7 +28,7 @@ class PromptTests(unittest.TestCase):
         _,state,_=f.render_llm_messages(o,d,0,0,3,m)
         for line in old.splitlines():
             match=re.match(r'([BC] \w+ -> \[.*?\]) \| ([0-9.]+) / ([0-9.]+) / ([0-9.]+)',line)
-            if match:
+            if match and 'get_open' not in match[1]:
                 row=next(v for v in state.splitlines() if v.startswith(match[1]+' |'))
                 values=[float(v) for v in match.groups()[1:]]
                 self.assertIn('catch '+format(values[0],'.0%'),row)
@@ -75,3 +75,35 @@ class ParallelTests(unittest.TestCase):
             self.assertTrue(all(g['finished'] for g in games))
             self.assertNotEqual(games[0]['learning']['initial_session_id'],games[1]['learning']['initial_session_id'])
             self.assertTrue((Path(td)/'learning_curve.png').exists())
+
+class FreeDefenseTests(unittest.TestCase):
+    o=[[4,4],[3,5],[7,2]]
+    d=[[4,3],[3,7],[6,4]]
+    def request(self,answer,side=1,version='v2'):
+        captured=[]
+        class Session:
+            calls=0
+            rules=''
+            def request(self,state,parse,kind):
+                captured.append(state)
+                return parse(answer)
+        info={}
+        result=f.llm(self.o,self.d,side,0,3,[0,1,2],'haiku',Path('/tmp'),session=Session(),action_info=info,prompt_version=version)
+        return result,info,captured[0]
+    def test_directions_and_blocked_collision(self):
+        result,info,state=self.request(dict(D1='N',D2='stay',D3='W'))
+        self.assertEqual(result[1],[[4,3],[3,7],[5,4]]) # A blocks D1
+        self.assertEqual(result[3],[0,1,2]);self.assertIsNone(info['switch'])
+        self.assertEqual(info['modes']['D1'],'N');self.assertNotIn('tight_front',state)
+        result,_,_=self.request(dict(D1='E',D2='stay',D3='SW'))
+        self.assertEqual(result[1],[[5,3],[3,7],[6,4]]) # D1 reserves shared destination
+    def test_invalid(self):
+        for token in ('get_open','tight_front','switch_D2','north'):
+            with self.assertRaises(KeyError):self.request(dict(D1=token,D2='stay',D3='stay'))
+        self.d=[[0,0],[3,7],[6,4]]
+        with self.assertRaises(KeyError):self.request(dict(D1='SW',D2='stay',D3='stay'))
+        with self.assertRaises(KeyError):self.request(dict(move_B='get_open',move_C='stay',action='hold'),side=0)
+    def test_v1_source_unchanged(self):
+        import inspect
+        original=subprocess.check_output(['git','show','00c90c9:full_game.py'],text=True)
+        self.assertEqual(inspect.getsource(f.render_llm_prompt).rstrip(),('def render_llm_prompt'+original.split('def render_llm_prompt',1)[1].split('\nRULES =',1)[0]).rstrip())
