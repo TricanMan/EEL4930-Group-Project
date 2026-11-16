@@ -1,96 +1,42 @@
-# Sequential in-context learning experiment
+# Coach prompt and session experiments
 
-Run (the human launches real Claude calls):
+The human runs real experiments; development uses mocked CLI responses only.
 
 ```sh
-uv run python full_game.py --team0 LLM --team1 Calculator --learn --n 6 --target 5 --model opus --pressure .1 --cover-speed 3 --samples 4 --out outputs_dev/v10/opus_learn
+uv run python full_game.py --team0 LLM --team1 Calculator --model haiku --prompt v2 --session-mode game --effort high --jobs 2 --n 6 --target 5 --out outputs_dev/v11/haiku_game
 ```
 
-`--target` was already available and now also controls the learning runner.
-`--learn` requires exactly one LLM team; `--jobs` is explicitly ignored. Games
-execute sequentially in one process with seeds `seed+i` (default 1700+i) and
-first receiver `i%2`, identical to the normal runner. The same Calculator cache
-and policy are used throughout. A new directory builds its own configured solver.
-Game mechanics, readable decision prompts and rendering are unchanged.
+`--prompt v2` is the default: a static RULES briefing and a STATE with a field
+sketch, tactical summary and exact legal options rounded to whole percentages.
+`--prompt v1` retains the original prompt text. Movement, parser, probabilities
+and game rules are unchanged. Base offense rows assume the other receiver stays;
+joint collision overrides remain explicit. Best throws are ranked by completion
+probability among forward throws, with all scoring options also included.
 
-## Session and feedback protocol
+`--session-mode turn` (default) starts a fresh call each decision with RULES and
+STATE. Cached responses are keyed by model, effort, prompt version and text.
+`--session-mode game` starts an independent session in each worker game, sends
+RULES at startup and STATE thereafter, and gives point feedback without lessons.
+Both support `--jobs`. `--session-mode run` uses one sequential session across
+all games, including point feedback and end-of-game lessons. `--learn` aliases
+run mode; its jobs setting is ignored. Session modes require exactly one LLM.
+`--session-id` supplies an initial UUID only for run mode.
 
-Local `claude --help` verified `-p`, `--model`, `--session-id <uuid>`,
-`--resume [value]` and `--output-format json` before implementation. No inference
-calls were made during development. The first call is:
+`--effort low|medium|high` adds that flag to every CLI call, including feedback.
+Omitting it leaves the CLI default. The first session call uses `--session-id`;
+subsequent calls use `--resume` and the returned identity. Startup includes a
+one-game or many-game preamble, RULES and any accumulated lessons. Recovery
+retries once, then attempts a fresh UUID with RULES and lessons restored. Failed
+recovery uses Scripted for a decision and starts clean on the next message.
 
-```text
-claude -p --model opus --session-id <uuid> --output-format json <prompt>
-```
+Run metadata and games record session mode, effort and prompt version. Game and
+run modes write learning_metrics.json/.csv and learning_curve.png/.pdf, as well
+as per-game metrics, session IDs, failures, resets and call events. Calls include
+feedback, lessons and retries; decisions count only live decisions. Curves are
+descriptive, and resets are marked in red. Seeds and first possession vary across
+games, so these curves alone do not establish learning. Renderers accept the
+additive metadata without changes.
 
-Later calls use `--resume <uuid>` in place of `--session-id`. The default UUID4
-is recorded in run metadata and each game's learning metadata. `--session-id`
-optionally supplies the initial UUID (it creates that session; it does not import
-an existing run). Returned `session_id` always becomes the next resume ID.
-The requested model alias is recorded; exact model IDs are recorded from returned
-`modelUsage`/`model` fields when supplied by the CLI. An absent exact ID is not
-guessed. Prompt-cache reads and writes are completely bypassed in learning mode.
-
-Each newly created session starts with: “You will coach many consecutive games
-against the same opponent; learn from results.” Every decision otherwise uses
-the existing readable offense/defense prompt and named-field action parser.
-After every goal, including the winning point, one non-decision call reports the
-scorer, score, and this point's LLM offensive turnovers with types and rows.
-Rows use the offense's coordinates at the time of that turnover. It asks for OK.
-After every game (also a safety-capped one), another call reports both teams'
-score, points per possession, turnovers by type, attempted-throw mean row gain,
-and backward-throw share, requesting up to five bullet lessons. Lessons are
-printed and saved per game; accumulated lessons are also saved in histories.
-
-## Recovery and accounting
-
-A failed CLI call, timeout, error envelope, invalid JSON/action or malformed
-lesson response is retried once in the current session. After the second failure,
-a fresh UUID session is seeded with accumulated lessons and the pending message
-is attempted once there. If that recovery attempt also fails, decision calls
-execute the existing Scripted fallback; failed feedback/lessons are recorded as
-missing, and the next message starts fresh. No feedback retry can block forever.
-On a first-call timeout the CLI may already have persisted the requested UUID;
-the retry can therefore fail with a duplicate ID, triggering the same recovery.
-
-Each game's `learning` field contains session IDs, per-attempt events/errors,
-requested/returned model IDs, call totals by kind, failures, session resets and
-Scripted decision fallbacks. `llm_calls` includes feedback, lessons and retries
-in this mode. `llm_decisions` still counts live decisions. `wall_seconds` includes
-all decision and feedback/lesson calls, excluding solver build and plot time.
-The run summary totals calls, failures and both fallback counts. Lesson-seeded
-resets break uninterrupted context: graphs mark those games with red dotted lines.
-Normal non-learning cache behavior and deterministic game histories are preserved.
-
-## Metrics and figures
-
-After each completed game, checkpoints update the regular `*_games.json`,
-`learning_metrics.json`, `learning_metrics.csv`, and `learning_curve.png/.pdf`.
-The metrics include game index, seed, first receiver, score, model, session IDs,
-call/failure/fallback counts, wall time, LLM and opponent points per possession,
-Calculator points per possession (null for other opponents), LLM turnovers per
-possession, mean rows gained per attempted throw, and backward-throw share.
-Both teams' detailed metrics live in each game's history. An unfinished final
-possession at the safety cap enters the denominator; finished=false flags it.
-Undefined ratios are null. Row gain uses the intended receiver's row minus the
-thrower's row, including failed throws, in the offense-oriented coordinate frame.
-
-The four-panel plot shows points/possession for both teams and the three LLM
-behavior metrics. It is descriptive evidence, not a causal learning estimate:
-seeds, first receiver and realized trajectories vary across games. Real improvement
-must be measured from the human-run Opus experiment; mocked artifacts do not
-measure model strength. Existing `render_full.py --figures` remains compatible
-with the additive history fields and still produces its pooled baseline plots.
-
-## Validation
-
-`uv run python -m unittest discover -q`: 69 tests, 67 passed and 2 optional
-legacy-artifact checks skipped. Added tests verify startup/resume flags, returned
-session identity changes, preamble, cache bypass, context/CLI retry and lesson-
-seeded reset, Scripted fallback counts, point-local turnover feedback, and a full
-mocked three-game CLI runner with feedback/lesson counts and metrics/figure output.
-
-Saved reproducible mock: `outputs_dev/v10/mocked_learn/`. Its Calculator is a
-Scripted adapter to avoid a solver build; all Claude responses are mocks. Each
-game targets two points. It tests plumbing only; see `mock_validation.json` for
-actual scores, turns and call counts. No real LLM experiment was run.
+Mock tests cover prompt rendering, session startup/resume/recovery, effort,
+three complete two-point games and two spawned game workers. Saved v9 Haiku
+states are rendered under outputs_dev/v11/prompt_samples (gitignored).

@@ -4,7 +4,8 @@ from pathlib import Path
 PREAMBLE='You will coach many consecutive games against the same opponent; learn from results.'
 
 class LearningSession:
-    def __init__(self,model,session_id=None):
+    def __init__(self,model,session_id=None,effort=None,mode="run"):
+        self.effort=effort;self.mode=mode;self.rules=""
         self.model=model;self.session_id=str(uuid.UUID(session_id)) if session_id else str(uuid.uuid4())
         self.started=False;self.lessons=[];self.events=[]
         self.calls=self.failures=self.session_fallbacks=self.scripted_fallbacks=0
@@ -15,11 +16,11 @@ class LearningSession:
         # Retry once; then try this message on a fresh session seeded with lessons.
         for attempt in range(3):
             if attempt==2:self.reset()
-            text=prompt if self.started else PREAMBLE+'\nLessons accumulated from earlier games:\n'+'\n'.join(self.lessons)+'\n'+prompt
+            text=prompt if self.started else ('This session is one game.' if self.mode=='game' else PREAMBLE)+'\n'+self.rules+'\nLessons accumulated from earlier games:\n'+'\n'.join(self.lessons)+'\n'+prompt
             flag='--resume' if self.started else '--session-id';sid=self.session_id;self.calls+=1
             event=dict(kind=kind,session_id=sid,flag=flag,attempt=attempt+1);self.events.append(event)
             try:
-                proc=subprocess.run(['claude','-p','--model',self.model,flag,sid,'--output-format','json',text],capture_output=True,text=True,timeout=120,check=True)
+                proc=subprocess.run(['claude','-p','--model',self.model]+(['--effort',self.effort] if self.effort else [])+[flag,sid,'--output-format','json',text],capture_output=True,text=True,timeout=120,check=True)
                 envelope=json.loads(proc.stdout)
                 if envelope.get('session_id'):self.session_id=str(uuid.UUID(envelope['session_id']))
                 self.started=True;event['returned_session_id']=self.session_id
