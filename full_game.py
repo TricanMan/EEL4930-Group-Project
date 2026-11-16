@@ -336,9 +336,9 @@ def render_llm_prompt(o,d,side,c,max_hold,marks,score=None,target=10,defense_inf
 RULES = """RULES: Coach your team to maximize point differential against a computer coach that plans ahead.
 The field is 10 columns by 20 rows, each square 5 yards. Offense attacks upward; catches in endzone rows 17-19 score. On turnovers the field rotates 180 degrees so the new offense attacks upward.
 Turns alternate: offense moves B and C then holds or throws; defense moves all three defenders. A holds the disc and cannot move. Others move at most one square, diagonals included. Blocked moves stay; collisions resolve B then C or defender 1 then 2 then 3. The catcher becomes A.
-The hold counter starts at zero and resets on catches. With the default limit, the third offensive decision must throw; the STATE gives the actual limit and legality.
+Holding has no immediate cost: receivers still move and there is no throw risk. The counter resets on catches; normally the third offensive decision must throw. The STATE gives the actual limit and legality. A game is first to 10 points; after a score the scorer pulls and the other team starts near its own goal line.
 Catch odds fall with throw distance. Defenders near the receiver reduce them; a defender in front (toward the thrower) hurts about four times as much as one behind. Defenders in the throwing lane add interception risk. The force-flick marker seals the holder's left after catches; break throws have a catch penalty. Listed odds include these effects.
-A drop gives the opponent the disc at the intended receiver; an interception gives it at that defender. A turnover deep in your own half gives the opponent a short route to score. Pickup distances below describe their remaining route before rotation.
+A drop gives the opponent the disc at the intended receiver; an interception gives it at that defender. A turnover deep in your own half gives the opponent a short route to score. The listed drop distance is how many yards the opponent must go to score after picking up at that square.
 Defensive modes: tight_front guards the thrower side of your mark; tight_behind guards behind the mark; trail follows the mark's current side; poach_lane guards the mark-to-holder midpoint; poach_deep guards deep space near the endzone; double_B and double_C leave your mark to double that receiver. Leaving a mark gives up tight coverage there. Switches exchange assignments and require reciprocal choices, at most one pair.
 Choose only listed intents or modes. Return only named-field JSON using the STATE example."""
 
@@ -350,28 +350,25 @@ def render_llm_messages(o,d,side,c,max_hold,marks,score=None,target=10,defense_i
         for label,q in list(zip('ABC',o))+list(zip('123',d)):
             if q[1]==y:cells[q[0]]=label
         lines.append(f'{y:2d} '+('E' if y>=17 else ' ')+' '+' '.join(cells))
+    lines.append('Squares are [column, row]; '+('A/B/C your offense (A has the disc), 1/2/3 defenders' if side==0 else "A/B/C are the opponent's offense (A has the disc); 1/2/3 are your defenders")+', E = scoring endzone rows.')
     lines += [f'Score (team 0, team 1): {score or [0,0]}; target {target}. Your team: {team}; your side: {"offense" if side==0 else "defense"}.',
               f'A holds at {o[0]}, {max(0,17-o[0][1])*5} yards to endzone. Hold count {c}; decision {c+1}/{max_hold}; hold '+('ILLEGAL (forced throw).' if c>=max_hold-1 else 'legal.')]
-    for k in range(3):lines.append(f'{k+1} at {d[k]} marks {"ABC"[marks[k]]}.')
+    for k in range(3):lines.append(f'{k+1} at {d[k]} marks {"ABC"[marks[k]]}.'+(f' If {k+1} intercepts here they need {max(0,d[k][1]-2)*5} yd.' if side==0 else ''))
     for r in (1,2):
         distances=[math.dist(o[r],q) for q in d];k=min(range(3),key=distances.__getitem__)
         dot=sum((d[k][i]-o[r][i])*(o[0][i]-o[r][i]) for i in (0,1))
         lines.append(f'{"ABC"[r]} nearest defender {k+1}: {distances[k]:.1f} squares ({distances[k]*5:.1f} yards), '+('in front' if dot>=0 else 'behind')+'.')
     if side==0:
-        _,outcomes=offense_menu(o,d);best=[]
+        _,outcomes=offense_menu(o,d)
+        lines.append('If dropped they need N yd: the opponent picks up at that square and must go N yards to score. Interceptions are picked up at the intercepting defender.')
         def row(label,intent,result):
             r='ABC'.index(label);q=result['o'][r];v=result['throws'][label];gain=q[1]-o[0][1]
-            return f'{label} {intent} -> {q} | catch {v["p_catch"]:.0%}, drop {v["drop"]:.0%}, interception {v["interception"]:.0%} | rows gained {gain:+d}'+(' | SCORES' if q[1]>=17 else '')+f' | drop: opponent picks up at receiver, {max(0,q[1]-2)*5} yards to their endzone; interception: pickup at intercepting defender.'
+            return f'{label} {intent} -> {q} | catch {v["p_catch"]:.0%}, drop {v["drop"]:.0%}, int {v["interception"]:.0%} | {gain:+d} rows'+(' | SCORES' if q[1]>=17 else '')+f' | if dropped they need {max(0,q[1]-2)*5} yd'
         for label in ('B','C'):
             for intent in j.INTENTS:
                 result=outcomes[intent,'stay'] if label=='B' else outcomes['stay',intent]
                 text=row(label,intent,result);lines.append(text)
-                q=result['o']['ABC'.index(label)]
-                if q[1]>o[0][1] or q[1]>=17:best.append((result['throws'][label]['p_catch'],q[1]>=17,text))
         lines.append('Base rows assume the other receiver stays; intents choose the listed resulting square. get_open favors separation with slight upward preference.')
-        chosen=sorted(best,reverse=True)[:3];chosen += [v for v in best if v[1] and v not in chosen]
-        lines.append('Best throws now (base rows):')
-        lines.extend(v[2] for v in chosen)
         corrections=[]
         for (b,ci),result in outcomes.items():
             for label,r,base in [('B',1,outcomes[b,'stay']),('C',2,outcomes['stay',ci])]:
@@ -379,10 +376,14 @@ def render_llm_messages(o,d,side,c,max_hold,marks,score=None,target=10,defense_i
         if corrections:lines+=['Joint collision corrections (override base rows):']+corrections
         lines.extend(v for v in old.splitlines() if v.startswith(('Hold:', 'Choose move_B', 'Return only')))
     else:
-        lines.extend(old.splitlines()[next(i for i,v in enumerate(old.splitlines()) if v.startswith('Per-defender')):])
         for r in (1,2):
             probability,_=throw_model(np.array(o)[None],np.array(d)[None],r)
             lines.append(f'Current threat: A to {"ABC"[r]} now catches {float(probability[0]):.0%}.')
+        descriptions={'tight_front':'guard front','tight_behind':'guard behind','trail':'follow mark','poach_lane':'guard lane','poach_deep':'guard deep','double_B':'double B','double_C':'double C'}
+        for line in old.splitlines()[next(i for i,v in enumerate(old.splitlines()) if v.startswith('Per-defender')):]:
+            if line.startswith('D') and ' -> ' in line and ': ' in line:
+                mode=line.split()[1]; line=line.split(': ',1)[0]+': '+descriptions.get(mode,'switch marks')+'.'
+            lines.append(line)
     return RULES,'\n'.join(lines),menu
 
 def llm(o,d,side,c,max_hold,marks,model,out,score=None,target=10,action_info=None,defense_info=None,team=None,session=None,prompt_version="v2",effort=None):

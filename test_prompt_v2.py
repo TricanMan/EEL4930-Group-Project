@@ -33,7 +33,7 @@ class PromptTests(unittest.TestCase):
                 values=[float(v) for v in match.groups()[1:]]
                 self.assertIn('catch '+format(values[0],'.0%'),row)
                 self.assertIn('drop '+format(values[1],'.0%'),row)
-                self.assertIn('interception '+format(values[2],'.0%'),row)
+                self.assertIn('int '+format(values[2],'.0%'),row)
         session=LearningSession('haiku')
         with patch('subprocess.run',side_effect=mock_cli) as call:session.request('hello')
         self.assertNotIn('--effort',call.call_args.args[0])
