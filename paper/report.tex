@@ -138,7 +138,7 @@ We pick the pressure knob $P$ with a grid search over $P\in\{0.1,0.2,0.35,0.5\}$
 
 
 \subsection{Experiments}
-The coaches play a round robin. Calculator against Scripted, Dominator against the Calculator and Dominator against Scripted are each 40 games to 10, 20 with each coach as the first-listed team, and each team receives first in half of them. The Calculator, Scripted and the Dominator each play themselves for 20 games to 10. The LLM plays the Calculator and Scripted for 10 games to 5 each, with one session per game. For every matchup we report wins and points per possession on offense with 95\% bootstrap intervals over games. To test the abstraction, we compare the solved value $V$ of the abstract state at the start of each possession with whether that possession actually scored.
+The coaches play a round robin. Calculator against Scripted, Dominator against the Calculator and Dominator against Scripted are each 40 games to 10, 20 with each coach as the first-listed team, and each team receives first in half of them. The Calculator, Scripted and the Dominator each play themselves for 20 games to 10. The LLM plays the Calculator and Scripted for 10 games to 5 each, with one session per game, and plays itself for 10 games to 5, each team with its own session. For every matchup we report wins and points per possession on offense with 95\% bootstrap intervals over games. To test the abstraction, we compare the solved value $V$ of the abstract state at the start of each possession with whether that possession actually scored.
 
 \section{Team Contributions}
 Both team members contributed equally. Harrison Chojnowski focused on the LLM coach, the simulation setup and calibration, and the scripted baseline. William Le focused on the Calculator's abstraction and solution algorithm and on the hand-designed Dominator coach.
@@ -170,6 +170,7 @@ Calculator vs.\ Dominator & 15/40 & 0.63 [0.60, 0.66] & 0.37 \\
 Dominator vs.\ Scripted & 39/40 & 0.72 [0.70, 0.78] & 0.28 \\
 Scripted vs.\ Dominator & 1/40 & 0.37 [0.32, 0.40] & 0.63 \\
 Dominator vs.\ Dominator & -- & 0.66 [0.61, 0.72] & 0.34 \\
+Opus vs.\ Opus & -- & 0.49 [0.39, 0.61] & 0.51 \\
 \hline
 \end{tabular}
 \end{table}
@@ -178,7 +179,7 @@ Table~\ref{tab:rr} and Fig.~\ref{fig:ppp} give the results. The Calculator beats
 \begin{figure}[t]
 \centering
 \includegraphics[width=\columnwidth]{figures/ppp_matrix_paper.pdf}
-\caption{Points per possession for each offense (rows) against each defense (columns), pooled over both sides of each matchup.}
+\caption{Points per possession for each offense (rows) against each defense (columns), pooled over both sides of each matchup. The Dominator column is Scripted's man defense, which the Dominator uses. Blank cells were not played.}
 \label{fig:ppp}
 \end{figure}
 
@@ -196,11 +197,13 @@ In Calculator self-play, where both sides play the solved strategies the value a
 \end{figure}
 
 \subsection{LLM coach}
-Opus played all 20 games without an invalid answer or a fallback to the scripted move (3{,}868 decisions). It reaches the Calculator's level without any model of the game, but it does not exceed it: its offense against the Calculator (0.51) is below the Calculator's offense against Opus (0.55), and its turnover rate is higher (0.49 against 0.45 per possession). Its results also vary much more from game to game, from 0.25 to 0.71 points per possession against the Calculator, since each game starts a fresh session and its play depends on how it reads each sketch. Each decision is a model call, so 20 games took about 40 minutes of wall time with five games in parallel, while the Calculator decides in milliseconds after a six-minute solve. With 10 games per matchup the intervals are wide, so we read the Opus--Calculator result as a tie rather than a ranking.
+Opus played all 20 games against the Calculator and Scripted without an invalid answer or a fallback to the scripted move (3{,}868 decisions). It reaches the Calculator's level without any model of the game, but it does not exceed it: its offense against the Calculator (0.51) is below the Calculator's offense against Opus (0.55), and its turnover rate is higher (0.49 against 0.45 per possession). Its results also vary much more from game to game, from 0.25 to 0.71 points per possession against the Calculator, since each game starts a fresh session and its play depends on how it reads each sketch. Each decision is a model call, so 20 games took about 40 minutes of wall time with five games in parallel, while the Calculator decides in milliseconds after a six-minute solve. With 10 games per matchup the intervals are wide, so we read the Opus--Calculator result as a tie rather than a ranking. Against itself, with each team in its own session, Opus split 10 games 5--5 (38--34 in points) and scored 0.49 points per possession over both teams, below the Calculator's 0.62 in self-play, again without a fallback (4{,}458 decisions).
 
 
 \subsection{Lessons and future directions}
-\textbf{Lessons.} The main lesson is how hard it is to carry these algorithms into a real setting and keep their optimality. Value iteration and the attractor computations are exact and easy to check, but only on a model small enough to solve, and the real game had to be abstracted by a factor of about $10^{8}$ to get there. The solution is optimal for that abstraction, not for the game: its values are accurate near the end-zone and optimistic by about 0.15 deep in the field, exactly where the forgotten defender positions matter on every throw. Even the qualitative answers change meaning: the almost-sure region is empty because every throw can fail, so in a sport like this a formal result has to be quantitative to say anything. That a hand-designed playbook beats the solved coach suggests that, in this game, the abstraction's blind spot costs more than solving it exactly buys.
+\textbf{Lessons.} The main lesson is how hard it is to carry these algorithms into a real setting and keep their optimality. Value iteration and the attractor computations are exact and easy to check, but only on a model small enough to solve, and the real game had to be abstracted by a factor of about $10^{8}$ to get there. The solution is optimal for that abstraction, not for the game: its values are accurate near the end-zone and optimistic by about 0.15 deep in the field, exactly where the forgotten defender positions matter on every throw. Even the qualitative answers change meaning: the almost-sure region is empty because every throw can fail, so in a sport like this a formal result has to be quantitative to say anything. That a hand-designed playbook beats the solved coach suggests that, against these opponents, the abstraction's blind spot costs more than solving it exactly buys.
+
+\textbf{Expected versus actual.} Our proposal expected the LLM with memory to be the best coach, the Calculator and the Dominator to be roughly even, and Scripted to be last but close. Instead the Dominator is the best offense, Opus ties the Calculator, and Scripted is clearly last; memory across games was not tested, so the expectation for the LLM was not really put to the test.
 
 \textbf{Future directions.} The abstraction could be refined where the value is least accurate, for example with finer zones or defender distances deep in the field, or with abstraction refinement guided by the gap between predicted and actual scoring. Beyond tabular solutions, more advanced transition estimates and specialized deep learning, such as a value network or reinforcement learning trained in the simulator and checked against the solved values, could scale to the full state without a hand-made abstraction. Other extensions are a defense for the Dominator, zone defense, and longer LLM runs with memory across games.
 
