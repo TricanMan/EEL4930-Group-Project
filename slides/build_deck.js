@@ -1,18 +1,20 @@
-// Final deck in the presentation_style template: few words on slides, detail in speaker notes.
+// Final-report deck in the presentation_style template: few words on slides, detail in speaker notes.
+// Sections follow the report: Introduction, Preliminaries and problem, Methods, Team, Results and discussion.
 // Run: NODE_PATH=<dir with pptxgenjs> PPTX_SKILL=<pptx skill dir> node build_deck.js final_deck.pptx
 const path = require("path");
 const os = require("os");
+const fs = require("fs");
 const pptxgen = require("pptxgenjs");
 const S = require(path.join(os.homedir(), "Code/Always/presentation_style/lab_style.js"));
 const { applyTheme } = require(process.env.PPTX_SKILL + "/scripts/apply_theme.js");
 const NOTES = require("./notes.json");
-const RESULTS = require("./results.json"); // from the reachability solve (outputs_dev/v12_reach/solver.json)
+const RESULTS = require("./results.json"); // headline numbers from outputs_dev/final/results.json
 const A = (f) => path.join(__dirname, "assets", f);
+const FIG = (f) => path.join(__dirname, "..", "outputs_dev", "final", f);
 
 const { HEX, W, M, GAP, CONTENT_Y, CONTENT_H } = S;
-const FOOT = "EEL4930 · Comparing Coaching Policies in 3v3 Ultimate";
+const FOOT = "EEL4930 · Solved vs LLM coaches in 3v3 Ultimate";
 
-// Card with a small label, a big head and at most one short line.
 function block(s, x, y, w, h, label, head, line, opts = {}) {
   S.card(s, x, y, w, h);
   let cy = y + 0.3;
@@ -24,69 +26,67 @@ function cols(n, y, h) {
   const w = (W - 2 * M - (n - 1) * GAP) / n;
   return [...Array(n)].map((_, i) => [M + i * (w + GAP), y, w, h]);
 }
-function content(pres, title, i) {
+function content(pres, title, note) {
   const s = pres.addSlide({ masterName: "Content" });
   s.addText(title, { placeholder: "title" });
-  if (NOTES[i]) s.addNotes(NOTES[i]);
+  if (NOTES[note]) s.addNotes(NOTES[note]);
+  return s;
+}
+function section(pres, title, sub) {
+  const s = pres.addSlide({ masterName: "Section" });
+  s.addText(title, { placeholder: "title" });
+  if (sub) s.addText(sub, { placeholder: "body" });
   return s;
 }
 function bigLine(s, runs, y) {
   s.addText(runs, { x: M, y, w: W - 2 * M, h: 0.8, fontSize: 24, margin: 0, valign: "middle", isTextBox: true, color: HEX.ink });
 }
+// A figure from report_final.py in a card, with up to two stats beside it.
+function figureSlide(s, file, stats) {
+  const fw = stats.length ? 8.2 : W - 2 * M;
+  S.card(s, M, CONTENT_Y, fw, CONTENT_H);
+  if (fs.existsSync(FIG(file))) s.addImage({ path: FIG(file), x: M + 0.2, y: CONTENT_Y + 0.2, w: fw - 0.4, h: CONTENT_H - 0.4, sizing: { type: "contain", w: fw - 0.4, h: CONTENT_H - 0.4 } });
+  const sx = M + fw + GAP, sw = W - M - sx, sh = (CONTENT_H - GAP) / 2;
+  stats.forEach(([v, l, c], i) => S.stat(s, v, l, sx, CONTENT_Y + i * (sh + GAP), sw, sh, c));
+}
 
 (async () => {
   const pres = new pptxgen();
-  S.setup(pres, { title: "Comparing Coaching Policies in 3v3 Ultimate", footer: FOOT });
+  S.setup(pres, { title: "Solved vs LLM coaches in 3v3 Ultimate", footer: FOOT });
   const Y = CONTENT_Y + 0.3;
 
-  // 1 Title
   let s = pres.addSlide({ masterName: "Title" });
-  s.addText("Comparing Coaching Policies in 3v3 Ultimate", { placeholder: "title" });
+  s.addText("Solved or Generated? Coaching 3v3 Ultimate", { placeholder: "title" });
   s.addText("Harrison Chojnowski · William Le · EEL4930", { placeholder: "body" });
-  s.addNotes(NOTES[0]);
+  s.addNotes(NOTES.title);
 
-  // 2 Motivation
-  s = content(pres, "Motivation", 1);
+  // Introduction
+  s = content(pres, "Introduction", "intro");
   const m = cols(3, Y, 2.6);
   block(s, ...m[0], "REAL GAME", "Too big to solve");
-  block(s, ...m[1], "ABSTRACT MODEL", "Solved exactly");
-  block(s, ...m[2], "BACK IN THE REAL GAME", "What does it cost?", null, { labelColor: HEX.coral });
-  bigLine(s, [{ text: "The guarantee only covers the model.", options: { color: HEX.ink2 } }], Y + 3.0);
+  block(s, ...m[1], "SOLVED COACH", "Exact on a model", null, { labelColor: HEX.blue });
+  block(s, ...m[2], "LLM COACH", "Sees all, no model", null, { labelColor: HEX.coral });
+  bigLine(s, [{ text: "Which wins, and what does the model miss?", options: { color: HEX.ink2 } }], Y + 3.0);
 
-  // 3 Question
-  s = content(pres, "Which coach wins?", 2);
-  const p = cols(3, Y, 2.6);
-  block(s, ...p[0], "SOLVED", "Calculator", "Exact on a blurry game", { labelColor: HEX.blue });
-  block(s, ...p[1], "DESIGNED", "Dominator", "Only as good as its reads");
-  block(s, ...p[2], "GENERATED", "LLM coach", "Sees all, reasons alone");
-  bigLine(s, [{ text: "Does the solved value predict real points?", options: { color: HEX.ink2 } }], Y + 3.0);
-
-  // 4 The game
-  s = content(pres, "The game", 3);
+  // Preliminaries and problem
+  s = content(pres, "The game", "game");
   S.card(s, M, CONTENT_Y, 3.0, CONTENT_H);
   s.addImage({ path: A("field.png"), x: M + 0.25, y: CONTENT_Y + 0.2, w: 2.5, h: 5.0 });
   const gx = M + 3.0 + GAP, gw = W - M - gx;
   ["3v3 on a 10 × 20 grid", "Turns alternate", "Throw within 3 turns", "Score: catch in the end zone"]
     .forEach((t, i) => s.addText(t, { x: gx, y: CONTENT_Y + 0.2 + i * 0.75, w: gw, h: 0.6, fontSize: 24, color: HEX.ink, margin: 0, valign: "middle", isTextBox: true, bullet: { code: "25CF" } }));
-  block(s, gx, CONTENT_Y + 3.4, gw, CONTENT_H - 3.4, "FORMALLY", "Turn-based stochastic game, ~10¹³ states", null, { labelColor: HEX.blue, headSize: 24 });
+  block(s, gx, CONTENT_Y + 3.4, gw, CONTENT_H - 3.4, "CATCH MODEL", "Distance × pressure × lane", "Fit to 84k UFA throws, calibrated to UFA stats", { labelColor: HEX.blue, headSize: 24, headH: 0.6 });
 
-  // 5 Challenges
-  s = content(pres, "Challenges", 4);
-  const c = cols(3, Y, 2.6);
-  block(s, ...c[0], "STATE EXPLOSION", "~10¹³ positions", "Must abstract");
-  block(s, ...c[1], "FAIR PLAYBOOK", "Real sets ≠ grid", "Simplified set");
-  block(s, ...c[2], "LLM COST", "One call per move", "Fewer games");
+  s = content(pres, "Problem: a reachability game", "model");
+  bigLine(s, [{ text: "Turn-based stochastic game, ~10¹³ states", options: { bold: true } }], Y - 0.1);
+  bigLine(s, [{ text: "V*(s) = max", options: {} }, { text: "σ", options: { subscript: true } }, { text: " min", options: {} }, { text: "τ", options: { subscript: true } }, { text: "  Pr(◇ Goal)", options: {} }], Y + 0.9);
+  const pr = cols(3, Y + 2.0, 2.2);
+  block(s, ...pr[0], "OFFENSE", "Maximizes", "Reach the end zone", { labelColor: HEX.blue });
+  block(s, ...pr[1], "DEFENSE", "Minimizes", "Force a turnover");
+  block(s, ...pr[2], "ALSO", "Win regions", "Positive, almost-sure");
 
-  // 6 Catch model
-  s = content(pres, "Catch model", 5);
-  bigLine(s, [{ text: "P(catch) = ", options: { color: HEX.ink2 } }, { text: "distance", options: { bold: true, color: HEX.blue } }, { text: " × ", options: { color: HEX.ink2 } }, { text: "pressure", options: { bold: true } }, { text: " × ", options: { color: HEX.ink2 } }, { text: "lane", options: { bold: true } }], Y);
-  const g = cols(3, Y + 1.1, 2.4);
-  block(s, ...g[0], "DISTANCE", "97% → 58%", "10 to 60 yd, 84k UFA throws", { labelColor: HEX.blue });
-  block(s, ...g[1], "PRESSURE", "Close + in front", "Cuts the odds most");
-  block(s, ...g[2], "CALIBRATED", "Matches UFA", "One pressure knob");
-
-  // 7 Calculator
-  s = content(pres, "The Calculator", 6);
+  // Methods
+  s = content(pres, "The Calculator: abstraction", "calc");
   S.card(s, M, CONTENT_Y, 4.9, CONTENT_H);
   s.addImage({ path: A("field_real.png"), x: M + 0.35, y: CONTENT_Y + 0.35, w: 1.75, h: 3.5 });
   s.addImage({ path: A("arrow.png"), x: M + 2.25, y: CONTENT_Y + 1.95, w: 0.39, h: 0.19 });
@@ -102,37 +102,45 @@ function bigLine(s, runs, y) {
   s.addText([{ text: "Blind spot: ", options: { bold: true } }, { text: "exact defender positions" }],
     { x: sx, y: CONTENT_Y + 4.3, w: sw, h: 0.65, shape: "roundRect", rectRadius: 0.12, fill: { color: HEX.coral }, color: HEX.white, fontSize: 20, margin: [0, 15, 0, 15], valign: "middle" });
 
-  // 8 Solution algorithms
-  s = content(pres, "Value iteration and attractors", 7);
+  s = content(pres, "Value iteration and attractors", "solve");
   const lw = 7.0;
   S.card(s, M, CONTENT_Y, lw, CONTENT_H);
-  S.caption(s, "ONE POSSESSION = REACHABILITY GAME", M + 0.3, CONTENT_Y + 0.3, lw - 0.6, 0.3, { bold: true, color: HEX.blue, fontSize: 12 });
-  const rows = [["Algorithm", "Gives"],
-                ["Max-reachability value iteration", "P(score)"],
-                ["Game attractor", "Positive region"],
-                ["Almost-sure attractor (APre)", "Almost-sure region"]];
+  S.caption(s, "ON THE ABSTRACT GAME", M + 0.3, CONTENT_Y + 0.3, lw - 0.6, 0.3, { bold: true, color: HEX.blue, fontSize: 12 });
+  const rows = [["Algorithm", "Gives"], ["Max-reachability value iteration", "P(score)"], ["Game attractor", "Positive region"], ["Almost-sure attractor (APre)", "Almost-sure region"]];
   s.addTable(rows.map((r, i) => r.map((t) => ({ text: t, options: { bold: i === 0, color: i === 0 ? HEX.muted : HEX.ink, fontSize: i === 0 ? 13 : 18 } }))),
     { x: M + 0.3, y: CONTENT_Y + 0.8, w: lw - 0.6, colW: [3.9, 2.5], border: { type: "solid", pt: 0.75, color: HEX.line }, fill: { color: HEX.card }, rowH: 0.6, margin: 0.08, valign: "middle" });
   s.addText("Offense max, defense min.  V(goal) = 1, V(turnover) = 0", { x: M + 0.3, y: CONTENT_Y + 3.7, w: lw - 0.6, h: 0.8, fontSize: 18, color: HEX.ink2, margin: 0, valign: "middle", isTextBox: true });
   const rx = M + lw + GAP, rw = W - M - rx, sh = (CONTENT_H - GAP) / 2;
-  S.stat(s, RESULTS.stat1, RESULTS.stat1Label, rx, CONTENT_Y, rw, sh, HEX.blue);
-  S.stat(s, RESULTS.stat2, RESULTS.stat2Label, rx, CONTENT_Y + sh + GAP, rw, sh, HEX.coral);
+  S.stat(s, "0.66", "P(score) from a pull", rx, CONTENT_Y, rw, sh, HEX.blue);
+  S.stat(s, "0", "almost-sure states: every throw can fail", rx, CONTENT_Y + sh + GAP, rw, sh, HEX.coral);
 
-  // 9 Four coaches
-  s = content(pres, "Four coaches", 8);
-  const q = cols(4, Y, 2.8);
-  block(s, ...q[0], "SOLVED", "Calculator", "Solved by value iteration", { labelColor: HEX.blue, headSize: 24 });
-  block(s, ...q[1], "DESIGNED", "Dominator", "Real 3-person set", { headSize: 24 });
-  block(s, ...q[2], "GENERATED", "Claude", "ASCII field only", { headSize: 24 });
-  block(s, ...q[3], "BASELINE", "Scripted", "Throw if ≥ 65%", { labelColor: HEX.gray, headSize: 24 });
+  s = content(pres, "The other coaches", "coaches");
+  const q = cols(2, Y, 2.8);
+  block(s, ...q[0], "GENERATED", "Claude Opus", "ASCII field + legal moves only", { labelColor: HEX.coral });
+  block(s, ...q[1], "BASELINE", "Scripted", "Throw if ≥ 65%, else hold", { labelColor: HEX.gray });
 
-  // 10 Evaluation
-  s = content(pres, "Evaluation", 9);
-  const e = cols(4, Y, 2.6);
-  block(s, ...e[0], "1", "Calibrate", "Match UFA stats", { headSize: 24 });
-  block(s, ...e[1], "2", "Round robin", "Points / possession", { headSize: 24 });
-  block(s, ...e[2], "3", "Predict?", "Solved vs real", { headSize: 24 });
-  block(s, ...e[3], "4", "Memory", "Does Claude learn?", { headSize: 24 });
+  // Team
+  s = content(pres, "Team", "team");
+  const t = cols(2, Y, 2.8);
+  block(s, ...t[0], "HARRISON CHOJNOWSKI", "LLM coach, setup, baseline", null, { headSize: 24, headH: 1.2 });
+  block(s, ...t[1], "WILLIAM LE", "Calculator algorithm, playbook", null, { headSize: 24, headH: 1.2 });
+  bigLine(s, [{ text: "Equal contribution", options: { color: HEX.ink2 } }], Y + 3.2);
+
+  // Results and discussion
+  s = content(pres, "Round robin", "rr");
+  figureSlide(s, "ppp_matrix_slide.png", [["37 / 40", "Calculator wins vs Scripted", HEX.blue], RESULTS.opusStat ?? ["…", "Opus vs Calculator", HEX.coral]]);
+
+  s = content(pres, "Does the model predict reality?", "pred");
+  figureSlide(s, "calibration_slide.png", [["0.87", "scored near the end zone (0.87 predicted)", HEX.blue], ["0.52", "scored from deep (0.67 predicted)", HEX.coral]]);
+
+  s = content(pres, "Opus game by game", "llm");
+  figureSlide(s, "opus_games_slide.png", RESULTS.opusGameStats ?? []);
+
+  s = content(pres, "Lessons and next steps", "lessons");
+  const l = cols(3, Y, 2.6);
+  block(s, ...l[0], "LESSON", "Nothing is certain", "Almost-sure region empty");
+  block(s, ...l[1], "LESSON", "Abstraction decides", "Accurate near goal only", { labelColor: HEX.coral });
+  block(s, ...l[2], "NEXT", "Refine + extend", "Playbook, zone, longer runs");
 
   await pres.writeFile({ fileName: process.argv[2] });
   await applyTheme(process.argv[2], S.THEME);
