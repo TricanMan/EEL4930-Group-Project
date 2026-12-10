@@ -36,14 +36,14 @@ class LearningSession:
     def since(self,before):
         events=self.events[before['event_index']:]
         return dict(model=self.model,initial_session_id=before['session_id'],final_session_id=self.session_id,session_ids=list(dict.fromkeys([before['session_id']]+[sid for e in events for sid in (e['session_id'],e.get('returned_session_id',e['session_id']))]+[self.session_id])),events=events,call_counts=dict(collections.Counter(e['kind'] for e in events if 'attempt' in e)),model_ids=list(dict.fromkeys(v for e in events for v in e.get('model_ids',[]))),**{k:getattr(self,k)-before[k] for k in ('calls','failures','session_fallbacks','scripted_fallbacks')})
-    def point_feedback(self,teams,scorer,score,possessions):
-        llm=teams.index('LLM');point=[]
+    def point_feedback(self,teams,scorer,score,possessions,me=None):
+        llm=teams.index('LLM') if me is None else me;point=[]
         for p in reversed(possessions):
             if point and p['outcome']=='score':break
             point.append(p)
         turnovers=[p for p in reversed(point) if p['team']==llm and p['outcome']!='score']
         detail=', '.join(f"{p['outcome']} at row {p['turnover_spot'][1]}" for p in turnovers)
-        name=self.model if scorer==llm else teams[scorer]
+        name=('you' if me is not None else self.model) if scorer==llm else ('your opponent' if me is not None else teams[scorer])
         return self.request(f'Point result: {name} scored after {len(turnovers)} of your turnovers'+(f' ({detail})' if detail else '')+f'. Score (team 0-team 1) {score[0]}-{score[1]}. Rows use the offense coordinates at that turnover. Reply OK.',kind='point_feedback')
     def game_feedback(self,metrics):
         def parse(text):

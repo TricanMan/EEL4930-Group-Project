@@ -471,9 +471,12 @@ def game(team0,team1,seed,solver,max_hold=3,target=10,safety_cap=20000,model='ha
     if not 0<=pressure<=1:raise ValueError('pressure must be in [0,1]')
     if solver is not None and hasattr(solver,'pressure') and solver.pressure!=pressure:raise ValueError('solver pressure mismatch')
     if solver is not None and hasattr(solver,'pull_config') and solver.pull_config!=(pull_min,pull_max,pull_run_turns,cover_speed):raise ValueError('solver pull configuration mismatch')
+    # LLM vs LLM: each team gets its own session so neither sees the other's turns.
+    both=team0==team1=='LLM';sessions=None
     if session_mode=="game" and session is None:
         from learning import LearningSession
-        session=LearningSession(model,effort=effort,mode="game")
+        if both:sessions=[LearningSession(model,effort=effort,mode="game") for _ in (0,1)]
+        else:session=LearningSession(model,effort=effort,mode="game")
     started=time.monotonic();snapshot=session.snapshot() if session else None
     rng=random.Random(seed);teams=[team0,team1];active=first
     o,d,marks,pull=pull_setup(rng,pull_min,pull_max,pull_run_turns,cover_speed)
@@ -487,7 +490,8 @@ def game(team0,team1,seed,solver,max_hold=3,target=10,safety_cap=20000,model='ha
             x,y,r,m=solver.concrete(o,d,side,c,marks);action_info.update(getattr(solver,'last_action',{}))
         elif coach=='Scripted':x,y,r,m=scripted(o,d,side,c,max_hold,marks,action_info)
         else:
-            x,y,r,m,ncalls=llm(o,d,side,c,max_hold,marks,model,out,scores,target,action_info,defense_info,active if side==0 else 1-active,session,prompt_version,effort);calls+=ncalls
+            team=active if side==0 else 1-active
+            x,y,r,m,ncalls=llm(o,d,side,c,max_hold,marks,model,out,scores,target,action_info,defense_info,team,sessions[team] if sessions else session,prompt_version,effort);calls+=ncalls
         if side==0 and c==max_hold-1 and not r:raise RuntimeError('illegal forced hold')
         if side==1:defense_info=action_info.copy()
         rec=dict(action_names=action_info,turn=turn+1,side=side,team=active,coach=coach,hold_counter=c,o=x,d=y,marks=m,thrower=o[0],receiver=x[r] if r else None)
@@ -508,6 +512,8 @@ def game(team0,team1,seed,solver,max_hold=3,target=10,safety_cap=20000,model='ha
             possessions.append(dict(team=active,start_turn=beg+1,end_turn=turn+1,turns=turn+1-beg,outcome=event,score=scores[:],turnover_spot=spot,start_spot=start_spot,throws=pos_throws,completed=pos_caught));beg=turn+1
             if event=='score' and session is not None:
                 session.point_feedback(teams,active,scores,possessions)
+            if event=='score' and sessions:
+                for t in (0,1):sessions[t].point_feedback(teams,active,scores,possessions,me=t)
             if max(scores)>=target:break
             if event=='score':
                 o,d,marks,pull=pull_setup(rng,pull_min,pull_max,pull_run_turns,cover_speed)
@@ -524,7 +530,10 @@ def game(team0,team1,seed,solver,max_hold=3,target=10,safety_cap=20000,model='ha
         lessons=session.game_feedback(metrics) if session_mode=="run" else []
         result.update(lessons=lessons,accumulated_lessons=session.lessons[:],learning=session.since(snapshot),metrics=metrics)
         result['llm_calls']=result['learning']['calls']
-    if session is not None:result['wall_seconds']=time.monotonic()-started
+    if sessions:
+        result['learning']=[s.since(dict(calls=0,failures=0,session_fallbacks=0,scripted_fallbacks=0,event_index=0,session_id=s.session_id)) for s in sessions]
+        result['llm_calls']=sum(l['calls'] for l in result['learning'])
+    if session is not None or sessions:result['wall_seconds']=time.monotonic()-started
     return result
 
 class LocalUnpickler(pickle.Unpickler):
@@ -555,7 +564,8 @@ def main():
     if a.learn:a.session_mode="run"
     if min(a.max_hold,a.target,a.n,a.jobs,a.samples,a.cover_speed)<1:p.error('positive counts required')
     if not 0<=a.pressure<=1:p.error('pressure must be in [0,1]')
-    if a.session_mode!="turn" and (a.team0,a.team1).count('LLM')!=1:p.error('--learn requires exactly one LLM team')
+    if a.session_mode=="run" and (a.team0,a.team1).count('LLM')!=1:p.error('--learn requires exactly one LLM team')
+    if a.session_mode=="game" and 'LLM' not in (a.team0,a.team1):p.error('--session-mode game needs an LLM team')
     if a.session_id and a.session_mode!="run":p.error('--session-id requires --learn')
     a.out.mkdir(parents=True,exist_ok=True);cache=a.out/'solver.pkl';start=time.monotonic()
     if 'Calculator' in (a.team0,a.team1):
@@ -578,7 +588,7 @@ def main():
             print(json.dumps({'game':i+1,'score':g['score'],'lessons':g['lessons'],'learning':{k:v for k,v in g['learning'].items() if k!='events'}},indent=2),flush=True)
     else:
         with concurrent.futures.ProcessPoolExecutor(a.jobs,initializer=init_worker,initargs=(cache,a)) as pool:games=list(pool.map(worker,range(a.n)))
-    if a.session_mode=='game':
+    if a.session_mode=='game' and (a.team0,a.team1).count('LLM')==1:
         from learning import write_learning_metrics
         write_learning_metrics(games,a.out)
     prefix=f'{a.team0}_vs_{a.team1}';(a.out/f'{prefix}_games.json').write_text(json.dumps(games));summary=summarize(games);summary['wall_seconds']=time.monotonic()-start
