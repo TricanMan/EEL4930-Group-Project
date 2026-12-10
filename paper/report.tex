@@ -81,7 +81,7 @@ All & 84{,}099 & 94.1\% & -- \\
 
 \textbf{Turnovers.} If a throw fails because of distance, it counts as a drop, and the defense picks up the disc where the receiver is. If it fails because of defensive pressure, it counts as an interception, and the defense picks up the disc where that defender is.
 
-\textbf{Points and games.} A catch in rows 17--19 scores a point. The scoring team then pulls, following a scripted rule (Appendix~\ref{app:pull}). Games are played to 10 points (5 in games with the LLM), and which team receives first alternates from game to game.
+\textbf{Points and games.} A catch in rows 17--19 scores a point. The scoring team then pulls, following a scripted rule (Appendix~\ref{app:frisbee}). Games are played to 10 points (5 in games with the LLM), and which team receives first alternates from game to game.
 
 \textbf{Model.} Formally, the game is a two-player, zero-sum, turn-based stochastic game $\mathcal G=(S,S_{\mathrm{off}},S_{\mathrm{def}},A,T,F)$~\cite{shapley1953}. A state $s\in S$ holds the six positions, which player holds the disc, the hold count and the side to move; $S_{\mathrm{off}}$ and $S_{\mathrm{def}}$ are the states where the offense and the defense move. $A(s)$ is the set of joint moves of the side to move, and $T(s'\mid s,a)$ is given by the movement rules and the catch model above. The target set $F\subseteq S$ is the set of states just after a catch in the end-zone, and a turnover moves the game to an absorbing losing state $\mathit{lose}$.
 
@@ -97,7 +97,7 @@ Every coach plays the same game through the same interface: given the positions,
 \subsection{Calculator: abstraction}
 \textbf{Abstract state.} The Calculator replaces each real position with a rougher description of it. We split the field into 3 lanes and 5 depths, with the end-zone as its own depth, which gives 15 zones, and we only record which zone each offensive player is in. Each receiver also gets a coverage label for its nearest defender: close and in front, close and behind (within three squares), or far. Adding the hold count and whose turn it is gives $15^3\times3^2=30{,}375$ base states, times 3 hold values and 2 sides, for $182{,}250$ abstract states. The abstraction purposely forgets exactly where the defenders are and who is guarding whom. This blind spot is what we are testing when we compare it with the other policies.
 
-\textbf{Actions.} On offense, each receiver picks one of 10 intents (stay, one of 8 directions, or get open), and the thrower picks one of three options (hold, throw to B, or throw to C), for $10^2\times3=300$ actions. On defense, each defender picks one of 7 positioning modes (Appendix~\ref{app:defense}), together with one of 4 switch options, for $7^3\times4=1{,}372$ actions.
+\textbf{Actions.} On offense, each receiver picks one of 10 intents (stay, one of 8 directions, or get open), and the thrower picks one of three options (hold, throw to B, or throw to C), for $10^2\times3=300$ actions. On defense, each defender picks one of 7 positioning modes (Appendix~\ref{app:frisbee}), together with one of 4 switch options, for $7^3\times4=1{,}372$ actions.
 
 \textbf{Transitions.} We estimate the abstract game's transition probabilities by simulation instead of working them out by hand. For each abstract state we sample 4 real positions that match it, try every action in the real game, and record which abstract states they lead to. This gives us sparse transition matrices for the abstract game.
 
@@ -130,7 +130,7 @@ The LLM coach is Claude Opus at low reasoning effort, which we call through the 
 The LLM keeps one session per game: it sees its earlier turns in that game and is told the result of each point.
 
 \subsection{Scripted baseline}
-The Scripted coach follows a fixed set of rules. On offense, the receivers cut forward into open space. The thrower throws to the best forward target if its catch chance is at least 0.65 and holds otherwise, and throws to the best available target when it is forced to throw. On defense, each defender plays tight in front of their mark, with a few fixed exceptions for poaching and double-teams (Appendix~\ref{app:defense}).
+The Scripted coach follows a fixed set of rules. On offense, the receivers cut forward into open space. The thrower throws to the best forward target if its catch chance is at least 0.65 and holds otherwise, and throws to the best available target when it is forced to throw. On defense, each defender plays tight in front of their mark, with a few fixed exceptions for poaching and double-teams (Appendix~\ref{app:frisbee}).
 
 \subsection{Calibration}
 \label{sec:calib}
