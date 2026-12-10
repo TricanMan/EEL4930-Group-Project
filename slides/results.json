@@ -1,0 +1,6 @@
+{
+ "stat1": "0.66",
+ "stat1Label": "P(score) from a pull",
+ "stat2": "0",
+ "stat2Label": "almost-sure states: every throw can fail"
+}

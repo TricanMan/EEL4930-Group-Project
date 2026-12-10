@@ -146,11 +146,15 @@ def failure_zones(o,d,r):
     return j.zones(np.array([9,19])-spots)
 
 class Solver:
-    def __init__(self,samples=8,max_hold=3,gamma=.97,tol=1e-7,out=Path('outputs_dev/v9'),pressure=1.,pull_min=2,pull_max=3,pull_run_turns=3,cover_speed=3):
+    def __init__(self,samples=8,max_hold=3,gamma=.97,tol=1e-7,objective='discounted',out=Path('outputs_dev/v9'),pressure=1.,pull_min=2,pull_max=3,pull_run_turns=3,cover_speed=3):
         self.pressure=pressure
         self.pull_config=(pull_min,pull_max,pull_run_turns,cover_speed)
         starts=[pull_setup(random.Random(9500+i),*self.pull_config) for i in range(128)]
         self.goal_starts=np.array([u.INDEX[u.key(o,d)] for o,d,_,_ in starts])
+        if objective not in ('discounted','reach'):raise ValueError('objective must be discounted or reach')
+        # reach: one possession as a reachability game, P(score before turnover), offense max, defense min (L14 MaxSat value iteration).
+        if objective=='reach':gamma=1.
+        self.objective=objective
         start=time.monotonic();self.max_hold=max_hold;self.gamma=gamma;n=len(u.KEYS);self.n=n
         rng=random.Random(1201);reps=[u.representative(k,rng) for k in u.KEYS for _ in range(samples)]
         o=np.array([r[0] for r in reps],dtype=np.int16);d=np.array([r[1] for r in reps],dtype=np.int16);del reps
@@ -172,16 +176,19 @@ class Solver:
                 if a%50==0:print('build',side,a,round(time.monotonic()-start,2),flush=True)
         build=time.monotonic()-start
         self.V=np.zeros((max_hold,2,n));solve=time.monotonic();residual=float('inf')
-        for iteration in range(2000):
+        for iteration in range(20000 if objective=='reach' else 2000):
             nxt=self.backup(self.V);residual=float(np.max(abs(nxt-self.V)));self.V=nxt
             if iteration%20==0:print('solve',iteration,'residual',residual,'seconds',round(time.monotonic()-solve,2),flush=True)
             if residual<tol:break
         if residual>=tol:raise RuntimeError(f'fixed point failed: {residual}')
-        self.info=dict(pressure=pressure,pull_config=self.pull_config,states=2*n*max_hold,states_per_side=n*max_hold,base_states=n,actions_offense=300,actions_defense=len(DEF_ACTIONS),samples_per_state=samples,max_hold=max_hold,gamma=gamma,build_seconds=build,solve_seconds=time.monotonic()-solve,iterations=iteration+1,residual=residual,error_bound=residual/(1-gamma),convergence='discounted max/min Bellman contraction; hold counter explicit')
+        self.info=dict(pressure=pressure,pull_config=self.pull_config,states=2*n*max_hold,states_per_side=n*max_hold,base_states=n,actions_offense=300,actions_defense=len(DEF_ACTIONS),samples_per_state=samples,max_hold=max_hold,gamma=gamma,build_seconds=build,solve_seconds=time.monotonic()-solve,iterations=iteration+1,residual=residual,error_bound=residual/(1-gamma) if gamma<1 else None,convergence='discounted max/min Bellman contraction; hold counter explicit' if objective=='discounted' else 'undiscounted max/min reachability value iteration; possessions end with probability 1',objective=objective)
+        if objective=='reach':self.info.update(self.regions())
         print(json.dumps(self.info),flush=True)
         out.mkdir(parents=True,exist_ok=True);(out/'solver.json').write_text(json.dumps(self.info,indent=2))
         with (out/'solver.pkl').open('wb') as f:pickle.dump(self,f)
-    def tail(self,v):return np.r_[1-self.gamma*np.mean(v[0,0,getattr(self,'goal_starts',np.array([GOAL_START]))]),-self.gamma*v[0,0,RESTART]]
+    def tail(self,v):
+        if getattr(self,'objective','discounted')=='reach':return np.r_[1.,np.zeros(len(RESTART))]
+        return np.r_[1-self.gamma*np.mean(v[0,0,getattr(self,'goal_starts',np.array([GOAL_START]))]),-self.gamma*v[0,0,RESTART]]
     def backup(self,v):
         nxt=np.empty_like(v);tail=self.tail(v)
         for c in range(self.max_hold):
@@ -195,11 +202,46 @@ class Solver:
                     best=np.maximum(best,q) if side==0 else np.minimum(best,q)
                 nxt[c,side]=best
         return nxt
+    def regions(self):
+        # Qualitative regions over (holds, side, state) with score as the target and turnovers as losing sinks.
+        # Positive: game attractor on the support graph (L7/L13): offense needs some action, defense all actions, with a positive chance into X or a score.
+        # Almost-sure: APre nested fixpoint (L13) with the defense quantified universally.
+        H,n=self.max_hold,self.n
+        def nxt(c,side,r):return (0 if r else min(c+1,H-1) if side==0 else c,1-side)
+        def pre(X,Y):
+            out=np.zeros_like(X)
+            for c in range(H):
+                for side in (0,1):
+                    acc=np.zeros(n,bool) if side==0 else np.ones(n,bool)
+                    for a,mat in enumerate(self.matrices[side]):
+                        r=j.OFF_ACTIONS[a][2] if side==0 else 0
+                        if side==0 and not r and c==H-1:continue
+                        nc,ns=nxt(c,side,r)
+                        hit=mat@np.r_[X[nc,ns].astype(float),1.,np.zeros(len(RESTART))]>1e-12
+                        ok=hit if Y is None else hit&(mat@np.r_[Y[nc,ns].astype(float),1.,np.zeros(len(RESTART))]>1-1e-9)
+                        acc=acc|ok if side==0 else acc&ok
+                    out[c,side]=acc
+            return out
+        def attractor(Y):
+            X=np.zeros((H,2,n),bool)
+            while True:
+                X2=X|pre(X,Y)
+                if Y is not None:X2&=Y
+                if (X2==X).all():return X
+                X=X2
+        positive=attractor(None);Y=np.ones((H,2,n),bool)
+        while True:
+            Y2=attractor(Y)
+            if (Y2==Y).all():break
+            Y=Y2
+        total=H*2*n
+        return dict(positive_states=int(positive.sum()),almost_sure_states=int(Y.sum()),total_states=total,max_reach_probability=float(self.V[0,0].max()),mean_reach_probability_offense_to_move=float(self.V[0,0].mean()))
     def evaluate(self,x,y,r,marks,c,side):
         ids,_=j.transitions(x,y,r,self.n,marks)
         if not r:return self.gamma*self.V[c+1 if side==0 else c,1-side,ids]
         p,fail=throw_model(x,y,r,getattr(self,'pressure',1.));fz=failure_zones(x,y,r)
         success=np.where(ids==self.n,self.tail(self.V)[0],self.gamma*self.V[0,1-side,np.minimum(ids,self.n-1)])
+        if getattr(self,'objective','discounted')=='reach':return p*success
         return p*success+(fail*(-self.gamma*self.V[0,0,RESTART[fz]])).sum(1)
     def concrete(self,o,d,side,c,marks):
         oo=np.array(o)[None];dd=np.array(d)[None];mm=np.array(marks)[None]
@@ -462,17 +504,17 @@ def summarize(games):
     return dict(n=len(games),final_scores=dict(sorted(dist.items())),wins_team0=sum(g['score'][0]>g['score'][1] for g in games),points_per_possession=[sum(p['outcome']=='score' for p in poss if p['team']==t)/max(1,sum(p['team']==t for p in poss)) for t in (0,1)],completion_rate=sum(g['completed'] for g in games)/max(1,sum(g['throws'] for g in games)),throws=sum(g['throws'] for g in games),mean_turns=float(np.mean([g['turns'] for g in games])),mean_coach_decisions=float(np.mean([g['turns']/2 for g in games])),safety_cap_triggers=sum(g['safety_cap_triggered'] for g in games),possessions=len(poss))
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--learn',action='store_true');p.add_argument('--session-id');p.add_argument('--cover-speed',type=int,default=3);p.add_argument('--pressure',type=float,default=1.);p.add_argument('--pull-min',type=int,default=2);p.add_argument('--pull-max',type=int,default=3);p.add_argument('--pull-run-turns',type=int,default=3);p.add_argument('--team0',choices=['Calculator','Scripted','LLM'],default='Calculator');p.add_argument('--team1',choices=['Calculator','Scripted','LLM'],default='Scripted');p.add_argument('--n',type=int,default=20);p.add_argument('--jobs',type=int,default=2);p.add_argument('--samples',type=int,default=8);p.add_argument('--max-hold',type=int,default=3);p.add_argument('--target',type=int,default=10);p.add_argument('--safety-cap',type=int,default=20000);p.add_argument('--model',choices=['haiku','opus'],default='haiku');p.add_argument('--out',type=Path,default=Path('outputs_dev/v9'));p.add_argument('--seed',type=int,default=1700);p.add_argument('--rebuild',action='store_true');a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--learn',action='store_true');p.add_argument('--session-id');p.add_argument('--cover-speed',type=int,default=3);p.add_argument('--pressure',type=float,default=1.);p.add_argument('--pull-min',type=int,default=2);p.add_argument('--pull-max',type=int,default=3);p.add_argument('--pull-run-turns',type=int,default=3);p.add_argument('--team0',choices=['Calculator','Scripted','LLM'],default='Calculator');p.add_argument('--team1',choices=['Calculator','Scripted','LLM'],default='Scripted');p.add_argument('--n',type=int,default=20);p.add_argument('--jobs',type=int,default=2);p.add_argument('--samples',type=int,default=8);p.add_argument('--max-hold',type=int,default=3);p.add_argument('--target',type=int,default=10);p.add_argument('--safety-cap',type=int,default=20000);p.add_argument('--model',choices=['haiku','opus'],default='haiku');p.add_argument('--out',type=Path,default=Path('outputs_dev/v9'));p.add_argument('--seed',type=int,default=1700);p.add_argument('--rebuild',action='store_true');p.add_argument('--objective',choices=['discounted','reach'],default='discounted');a=p.parse_args()
     if min(a.max_hold,a.target,a.n,a.jobs,a.samples,a.cover_speed)<1:p.error('positive counts required')
     if not 0<=a.pressure<=1:p.error('pressure must be in [0,1]')
     if a.learn and (a.team0,a.team1).count('LLM')!=1:p.error('--learn requires exactly one LLM team')
     if a.session_id and not a.learn:p.error('--session-id requires --learn')
     a.out.mkdir(parents=True,exist_ok=True);cache=a.out/'solver.pkl';start=time.monotonic()
     if 'Calculator' in (a.team0,a.team1):
-        if a.rebuild or not cache.exists():Solver(a.samples,a.max_hold,out=a.out,pressure=a.pressure,pull_min=a.pull_min,pull_max=a.pull_max,pull_run_turns=a.pull_run_turns,cover_speed=a.cover_speed)
+        if a.rebuild or not cache.exists():Solver(a.samples,a.max_hold,objective=a.objective,out=a.out,pressure=a.pressure,pull_min=a.pull_min,pull_max=a.pull_max,pull_run_turns=a.pull_run_turns,cover_speed=a.cover_speed)
         else:
             s=load_solver(cache)
-            if getattr(s,'pressure',None)!=a.pressure or getattr(s,'pull_config',None)!=(a.pull_min,a.pull_max,a.pull_run_turns,a.cover_speed) or s.max_hold!=a.max_hold or s.info['samples_per_state']!=a.samples:raise ValueError('cache configuration mismatch; use --rebuild')
+            if getattr(s,'pressure',None)!=a.pressure or getattr(s,'pull_config',None)!=(a.pull_min,a.pull_max,a.pull_run_turns,a.cover_speed) or s.max_hold!=a.max_hold or s.info['samples_per_state']!=a.samples or getattr(s,'objective','discounted')!=a.objective:raise ValueError('cache configuration mismatch; use --rebuild')
     if a.learn:
         from learning import LearningSession, write_learning_metrics
         session=LearningSession(a.model,a.session_id)
