@@ -376,7 +376,7 @@ def render_llm_prompt(o,d,side,c,max_hold,marks,score=None,target=10,defense_inf
     return '\n'.join(lines),menu
 
 RULES = """RULES: You coach a 3-player Ultimate Frisbee team against another coach. Score more points than it.
-The field is 10 columns by 20 rows; each square is 5 yards. The offense always attacks upward; a catch in the endzone (rows 17-19) scores. A game is first to 10 points. After a score the other team gets the disc near its own goal line.
+The field is 10 columns by 20 rows; each square is 5 yards. The offense always attacks upward; a catch in the endzone (rows 17-19) scores. A game is won by the first team to reach the target score shown each turn. After a score the other team gets the disc near its own goal line.
 Turns alternate. Offense: A holds the disc and cannot move; B and C each move one square (any direction, diagonals included) or stay; then A throws to B, throws to C, or holds. A may hold at most twice in a row: the third decision after a catch must be a throw. The catcher becomes the new A.
 Defense: each defender moves one square in any direction or stays. Two players cannot share a square; a blocked move stays put.
 Directions: N = up (toward the endzone, row +1), S = down, E = right (column +1), W = left; NE, NW, SE, SW are diagonals.
