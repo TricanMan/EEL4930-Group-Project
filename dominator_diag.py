@@ -14,10 +14,10 @@ def setup(overrides):
         else: dom.CONFIG[k] = v
 
 def play(args):
-    i, pressure, target, overrides = args
+    i, pressure, target, overrides, seed = args
     setup(overrides)
     t0, t1 = ('Dominator', 'Scripted') if i % 2 == 0 else ('Scripted', 'Dominator')
-    return f.game(t0, t1, 1700 + i, None, target=target, pressure=pressure, first=(i // 2) % 2)
+    return f.game(t0, t1, seed + i, None, target=target, pressure=pressure, first=(i // 2) % 2)
 
 def parse(pairs):
     out = {}
@@ -65,11 +65,11 @@ def report(games):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument('--pressure', type=float, default=.2); p.add_argument('--n', type=int, default=40)
-    p.add_argument('--target', type=int, default=10); p.add_argument('--jobs', type=int, default=8)
+    p.add_argument('--target', type=int, default=10); p.add_argument('--jobs', type=int, default=8); p.add_argument("--seed", type=int, default=1700)
     p.add_argument('--set', action='append', default=[]); a = p.parse_args()
     overrides = parse(a.set)
     with concurrent.futures.ProcessPoolExecutor(a.jobs) as pool:
-        games = list(pool.map(play, [(i, a.pressure, a.target, overrides) for i in range(a.n)]))
+        games = list(pool.map(play, [(i, a.pressure, a.target, overrides, a.seed) for i in range(a.n)]))
     print(json.dumps(dict(pressure=a.pressure, overrides=overrides, **report(games)), indent=1))
 
 if __name__ == '__main__': main()
