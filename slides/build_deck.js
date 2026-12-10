@@ -47,11 +47,11 @@ function smallStat(s, v, l, x, y, w, h, c) {
   s.addText(v, { x: x + 0.3, y: y + 0.15, w: w - 0.6, h: 0.8, fontSize: 48, bold: true, color: c, fontFace: "Calibri", margin: 0, valign: "bottom", isTextBox: true });
   s.addText(l, { x: x + 0.3, y: y + 1.0, w: w - 0.6, h: 0.45, fontSize: 14, color: HEX.ink2, margin: 0, valign: "top", isTextBox: true });
 }
-// A figure from report_final.py in a card, with up to three stats beside it.
+// A figure (full path) in a card, with up to three stats beside it.
 function figureSlide(s, file, stats) {
   const fw = stats.length ? 8.2 : W - 2 * M;
   S.card(s, M, CONTENT_Y, fw, CONTENT_H);
-  if (fs.existsSync(FIG(file))) s.addImage({ path: FIG(file), x: M + 0.2, y: CONTENT_Y + 0.2, w: fw - 0.4, h: CONTENT_H - 0.4, sizing: { type: "contain", w: fw - 0.4, h: CONTENT_H - 0.4 } });
+  if (fs.existsSync(file)) s.addImage({ path: file, x: M + 0.2, y: CONTENT_Y + 0.2, w: fw - 0.4, h: CONTENT_H - 0.4, sizing: { type: "contain", w: fw - 0.4, h: CONTENT_H - 0.4 } });
   const sx = M + fw + GAP, sw = W - M - sx, n = stats.length, sh = (CONTENT_H - (n - 1) * GAP) / n;
   stats.forEach(([v, l, c], i) => (n > 2 ? smallStat : S.stat)(s, v, l, sx, CONTENT_Y + i * (sh + GAP), sw, sh, c));
 }
@@ -136,7 +136,8 @@ function figureSlide(s, file, stats) {
 
   // Results and discussion
   s = content(pres, "Round robin", "rr");
-  figureSlide(s, "ppp_matrix_slide.png", [["37 / 40", "Calculator wins vs Scripted", HEX.blue], ["25 / 40", "Dominator vs Calculator", TEAL], ["5 – 5", "Opus vs Calculator", HEX.coral]]);
+  // assets/ppp_matrix.png: paper/figures/ppp_matrix_paper.pdf (fig_ppp_matrix.py) at 450 dpi via pdftocairo, outer white made transparent.
+  figureSlide(s, A("ppp_matrix.png"), [["37 / 40", "Calculator wins vs Scripted", HEX.blue], ["25 / 40", "Dominator vs Calculator", TEAL], ["5 – 5", "Opus vs Calculator", HEX.coral]]);
 
   s = content(pres, "Dominator playbook", "dom");
   const d = cols(3, Y, 2.8);
@@ -145,7 +146,7 @@ function figureSlide(s, file, stats) {
   S.stat(s, "0.70", "pts/poss. vs Calculator, the best offense", ...d[2], TEAL);
 
   s = content(pres, "Does the model predict reality?", "pred");
-  figureSlide(s, "calibration_slide.png", [["0.87", "scored near the end zone (0.87 predicted)", HEX.blue], ["0.52", "scored from deep (0.67 predicted)", HEX.coral]]);
+  figureSlide(s, FIG("calibration_slide.png"), [["0.87", "scored near the end zone (0.87 predicted)", HEX.blue], ["0.52", "scored from deep (0.67 predicted)", HEX.coral]]);
 
   s = content(pres, "Opus", "llm");
   const o = cols(4, Y, 2.8);
