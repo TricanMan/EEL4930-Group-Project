@@ -5,3 +5,6 @@ outputs/.mpl/
 outputs/cache/
 outputs_dev/
 .pytest_cache/
+
+# Course lecture slides: local reference only, not ours to publish
+lectures/
