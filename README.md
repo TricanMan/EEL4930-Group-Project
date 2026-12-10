@@ -51,7 +51,7 @@ The Calculator, Dominator and Scripted numbers come from the round-robin records
 
 **Opus (LLM).** Claude Opus at low effort, called through `claude -p` with a bare prompt: the rules once, then per turn an ASCII sketch of the field, the score, holds left and the legal moves. No catch odds, rankings or advice. It answers in JSON and defends freely, one square per defender.
 
-**Dominator (hand-designed playbook, by Trican).** A rule table for a real three-person Dominator set, never solved. A dump and an upfield cutter take fixed slots and re-take them after every catch (give-and-go). The thrower checks looks in a fixed order (deep, break slash, strike, upline, under, then resets) and throws only above a catch bar of 0.95 with a gain of at least 2 rows.
+**Dominator (hand-designed playbook, by Trican).** A rule table for a real three-person Dominator set, never solved. A dump and an upfield cutter take fixed slots and re-take them after every catch. In practice it sets up the shape, holds, then hucks or hits the strike: 60% of its throws come at the stall limit and quick resets are under 3%. The thrower checks looks in a fixed order (deep, break slash, strike, upline, under, then resets) and throws only above a catch bar of 0.95 with a gain of at least 2 rows.
 
 ## Highlights
 
