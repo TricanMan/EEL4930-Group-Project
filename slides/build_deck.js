@@ -8,7 +8,6 @@ const pptxgen = require("pptxgenjs");
 const S = require(path.join(os.homedir(), "Code/Always/presentation_style/lab_style.js"));
 const { applyTheme } = require(process.env.PPTX_SKILL + "/scripts/apply_theme.js");
 const NOTES = require("./notes.json");
-const RESULTS = require("./results.json"); // headline numbers from outputs_dev/final/results.json
 const A = (f) => path.join(__dirname, "assets", f);
 const FIG = (f) => path.join(__dirname, "..", "outputs_dev", "final", f);
 
@@ -128,13 +127,13 @@ function figureSlide(s, file, stats) {
 
   // Results and discussion
   s = content(pres, "Round robin", "rr");
-  figureSlide(s, "ppp_matrix_slide.png", [["37 / 40", "Calculator wins vs Scripted", HEX.blue], RESULTS.opusStat ?? ["…", "Opus vs Calculator", HEX.coral]]);
+  figureSlide(s, "ppp_matrix_slide.png", [["37 / 40", "Calculator wins vs Scripted", HEX.blue], ["5 – 5", "Opus vs Calculator", HEX.coral]]);
 
   s = content(pres, "Does the model predict reality?", "pred");
   figureSlide(s, "calibration_slide.png", [["0.87", "scored near the end zone (0.87 predicted)", HEX.blue], ["0.52", "scored from deep (0.67 predicted)", HEX.coral]]);
 
   s = content(pres, "Opus game by game", "llm");
-  figureSlide(s, "opus_games_slide.png", RESULTS.opusGameStats ?? []);
+  figureSlide(s, "opus_games_slide.png", [["0.51", "Opus pts/poss. vs Calculator (0.55 the other way)", HEX.coral], ["0", "invalid answers in 3,868 moves", HEX.blue]]);
 
   s = content(pres, "Lessons and next steps", "lessons");
   const l = cols(3, Y, 2.6);

@@ -134,7 +134,7 @@ def figures(results):
         ax.plot([0, 1], [0, 1], color=COL["muted"], lw=1, ls="--")
         ax.scatter([b["predicted"] for b in cal], [b["actual"] for b in cal], s=[b["n"] / 2 for b in cal], color=COL["blue"], alpha=.35)
         ax.plot([b["predicted"] for b in cal], [b["actual"] for b in cal], "o-", color=COL["blue"])
-        ax.set_xlim(0.3, 1); ax.set_ylim(0.3, 1); ax.grid(True, axis="both")
+        ax.set_xlim(0.3, 1.02); ax.set_ylim(0.3, 1.04); ax.grid(True, axis="both")
         ax.set_xlabel("Solved P(score) at possession start"); ax.set_ylabel("Actual scoring rate")
         ax.set_title("Solved vs real" if kind == "slide" else "")
         fg.tight_layout(); save(fg, OUT / f"calibration_{kind}.{'pdf' if kind == 'paper' else 'png'}")
@@ -153,9 +153,6 @@ def figures(results):
             ax.set_title("Opus game by game" if kind == "slide" else "")
             fg.tight_layout(); save(fg, OUT / f"opus_games_{kind}.{'pdf' if kind == 'paper' else 'png'}")
 
-
-if __name__ == "__main__":
-    main()
 
 
 def ufa():
@@ -176,3 +173,7 @@ def ufa():
     fg.tight_layout(); save(fg, OUT / "ufa_curve_paper.pdf")
     (OUT / "ufa_table.json").write_text(json.dumps(dict(throws=int(len(d)), completion=float(c.mean()), bins=table), indent=1))
     return table
+
+
+if __name__ == "__main__":
+    main()
