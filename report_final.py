@@ -92,6 +92,7 @@ def main():
     results["_solver"] = json.loads(Path("outputs_dev/v12_reach/solver.json").read_text())
     (OUT / "results.json").write_text(json.dumps(results, indent=2))
     figures(results)
+    ufa()
     print(json.dumps({k: v for k, v in results.items() if not k.startswith("_")}, indent=1)[:4000])
     print(json.dumps(results["_prediction"], indent=1))
 
@@ -155,3 +156,23 @@ def figures(results):
 
 if __name__ == "__main__":
     main()
+
+
+def ufa():
+    """UFA 2025 completion by distance vs the fitted catch curve: table rows and a paper figure."""
+    import csv
+    rows = [r for r in csv.DictReader(open("data/throws_2025.csv")) if float(r["distance"]) >= 1]
+    d = np.array([float(r["distance"]) for r in rows]); c = np.array([int(r["completed"]) for r in rows])
+    fit = lambda x: 1 / (1 + np.exp(-(4.15701518 - 0.06417449 * x)))
+    edges = [1, 10, 20, 30, 40, 60, 120]; table = []
+    for lo, hi in zip(edges[:-1], edges[1:]):
+        m = (d >= lo) & (d < hi)
+        table.append(dict(lo=lo, hi=hi, n=int(m.sum()), observed=float(c[m].mean()), model=float(fit(d[m]).mean())))
+    fg, ax = fig(3.4, 2.4)
+    mids = [(b["lo"] + b["hi"]) / 2 for b in table]
+    ax.plot(np.linspace(1, 80, 200), fit(np.linspace(1, 80, 200)), color=COL["blue"], label="Logistic fit")
+    ax.scatter([float(d[(d >= b["lo"]) & (d < b["hi"])].mean()) for b in table], [b["observed"] for b in table], color=COL["coral"], zorder=3, label="UFA 2025, binned")
+    ax.set_xlim(0, 80); ax.set_ylim(0.4, 1); ax.set_xlabel("Throw distance (yd)"); ax.set_ylabel("Completion rate"); ax.legend(fontsize=8)
+    fg.tight_layout(); save(fg, OUT / "ufa_curve_paper.pdf")
+    (OUT / "ufa_table.json").write_text(json.dumps(dict(throws=int(len(d)), completion=float(c.mean()), bins=table), indent=1))
+    return table
