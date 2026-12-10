@@ -77,15 +77,15 @@ class FullRules(unittest.TestCase):
         answer={'D1':'switch_D2','D2':'switch_D1','D3':'poach_deep'}
         result=SimpleNamespace(stdout=json.dumps({'result':json.dumps(answer)}))
         with tempfile.TemporaryDirectory() as td,patch.object(f.subprocess,'run',return_value=result) as call:
-            x,y,r,m,n=f.llm(o,d,1,0,3,marks,'haiku',Path(td))
+            x,y,r,m,n=f.llm(o,d,1,0,3,marks,'haiku',Path(td),prompt_version='v1')
             self.assertEqual(m,[marks[1],marks[0],marks[2]]);self.assertEqual(n,1)
             self.assertTrue(u.unique(x,y))
-            self.assertEqual(f.llm(o,d,1,0,3,marks,'haiku',Path(td))[-1],0);self.assertEqual(call.call_count,1)
+            self.assertEqual(f.llm(o,d,1,0,3,marks,'haiku',Path(td),prompt_version='v1')[-1],0);self.assertEqual(call.call_count,1)
     def test_llm_illegal_forced_hold_falls_back_to_throw(self):
         o,d=u.start_positions(5,0)
         result=SimpleNamespace(stdout=json.dumps({'result':json.dumps({'move_B':'stay','move_C':'stay','action':'hold'})}))
         with tempfile.TemporaryDirectory() as td,patch.object(f.subprocess,'run',return_value=result):
-            self.assertIn(f.llm(o,d,0,2,3,[0,1,2],'haiku',Path(td))[2],(1,2))
+            self.assertIn(f.llm(o,d,0,2,3,[0,1,2],'haiku',Path(td),prompt_version='v1')[2],(1,2))
 
 class FixedPoint(unittest.TestCase):
     def fixture(self):
@@ -147,7 +147,7 @@ class TurnoverIntegration(unittest.TestCase):
             answer={f'D{k}':mode for k in (1,2,3)}
             result=SimpleNamespace(stdout=json.dumps({'result':json.dumps(answer)}))
             with tempfile.TemporaryDirectory() as td,patch.object(f.subprocess,'run',return_value=result):
-                x,y,r,m,n=f.llm(o,d,1,0,3,[0,1,2],'haiku',Path(td))
+                x,y,r,m,n=f.llm(o,d,1,0,3,[0,1,2],'haiku',Path(td),prompt_version='v1')
                 self.assertTrue(u.unique(x,y));self.assertEqual(n,1)
 
 class ReadablePrompt(unittest.TestCase):
@@ -164,7 +164,7 @@ class ReadablePrompt(unittest.TestCase):
                 result=SimpleNamespace(stdout=json.dumps({'result':json.dumps(answer)}))
                 # Distinct model cache keys ensure every joint option hits the mocked CLI.
                 with patch.object(f.subprocess,'run',return_value=result):
-                    x,y,r,m,n=f.llm(o,d,0,1,3,marks,b+ci,Path(td))
+                    x,y,r,m,n=f.llm(o,d,0,1,3,marks,b+ci,Path(td),prompt_version='v1')
                 expected=outcomes[b,ci]
                 self.assertEqual(x,expected['o'])
                 for r,label in ((1,'B'),(2,'C')):
@@ -190,7 +190,7 @@ class ReadablePrompt(unittest.TestCase):
             prompt=args[-1]
             if 'you coach OFFENSE' in prompt:
                 answer=dict(move_B='N',move_C='N',action='throw_C')
-            else:answer=dict(D1='tight_front',D2='poach_lane',D3='double_C')
+            else:answer=dict(D1='stay',D2='stay',D3='stay')
             return SimpleNamespace(stdout=json.dumps({'result':json.dumps(answer)}))
         with tempfile.TemporaryDirectory() as td,patch.object(f.subprocess,'run',side_effect=cli) as call:
             g=f.game('LLM','LLM',1700,None,target=10,safety_cap=3000,out=Path(td))
@@ -201,7 +201,7 @@ class ReadablePrompt(unittest.TestCase):
             if h['side']==0:
                 self.assertEqual(names['intents'],{'B':'N','C':'N'})
                 self.assertEqual(names['action'],'throw_C')
-            else:self.assertEqual(names['modes']['D3'],'double_C')
+            else:self.assertEqual(names['modes']['D3'],'stay')
 
     def test_all_coaches_log_actions(self):
         o,d=u.start_positions(42,0);marks=u.assign_marks(o,d)

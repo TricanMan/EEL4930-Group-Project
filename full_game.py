@@ -375,8 +375,51 @@ def render_llm_prompt(o,d,side,c,max_hold,marks,score=None,target=10,defense_inf
     lines.append('Return only named-field JSON, for example: '+json.dumps(example))
     return '\n'.join(lines),menu
 
-def llm(o,d,side,c,max_hold,marks,model,out,score=None,target=10,action_info=None,defense_info=None,team=None,session=None):
+RULES = """RULES: You coach a 3-player Ultimate Frisbee team against another coach. Score more points than it.
+The field is 10 columns by 20 rows; each square is 5 yards. The offense always attacks upward; a catch in the endzone (rows 17-19) scores. A game is first to 10 points. After a score the other team gets the disc near its own goal line.
+Turns alternate. Offense: A holds the disc and cannot move; B and C each move one square (any direction, diagonals included) or stay; then A throws to B, throws to C, or holds. A may hold at most twice in a row: the third decision after a catch must be a throw. The catcher becomes the new A.
+Defense: each defender moves one square in any direction or stays. Two players cannot share a square; a blocked move stays put.
+Directions: N = up (toward the endzone, row +1), S = down, E = right (column +1), W = left; NE, NW, SE, SW are diagonals.
+A throw is caught with a probability that falls with distance (about 97% at 10 yards, 83% at 40, 58% at 60) and is lowered by defenders within 3 squares of the receiver, more if the defender is between the receiver and the thrower. Defenders on the throwing line can intercept.
+A failed throw is a turnover: the other team gets the disc where it fell (or where it was intercepted), and the field turns around so they attack upward.
+Answer with only the JSON shown at the end of each turn."""
+
+def render_llm_messages(o,d,side,c,max_hold,marks,score=None,target=10,defense_info=None,team=None):
+    _,menu=render_llm_prompt(o,d,side,c,max_hold,marks,score,target,defense_info,team)
+    lines=['STATE: you coach '+('OFFENSE' if side==0 else 'DEFENSE'), '    '+' '.join(str(x) for x in range(10))]
+    for y in range(19,-1,-1):
+        cells=['.']*10
+        for label,q in list(zip('ABC',o))+list(zip('123',d)):
+            if q[1]==y:cells[q[0]]=label
+        lines.append(f'{y:2d} '+('E' if y>=17 else ' ')+' '+' '.join(cells))
+    lines.append('Squares are [column, row]. '+('A/B/C = your players (A has the disc); 1/2/3 = defenders' if side==0 else 'A/B/C = their players (A has the disc); 1/2/3 = your defenders')+'; E = endzone rows.')
+    sc=score or [0,0];mine=sc[team] if team in (0,1) else sc[0];theirs=sc[1-team] if team in (0,1) else sc[1]
+    holds_left=max_hold-1-c
+    lines.append(f'Score: you {mine}, them {theirs} (first to {target}). '+('A must throw this turn.' if holds_left<=0 else f'A can hold {holds_left} more time'+('s' if holds_left>1 else '')+'.'))
+    def legal(p):
+        return [n for n,delta in zip(j.INTENTS[:-1],j.DIRECTIONS) if 0<=p[0]+delta[0]<10 and 0<=p[1]+delta[1]<20]
+    if side==0:
+        for r,label in ((1,'B'),(2,'C')):lines.append(f'{label} at {o[r]} can move: '+', '.join(legal(o[r]))+'.')
+        actions='throw_B, throw_C' if holds_left<=0 else 'throw_B, throw_C, hold'
+        lines.append(f'A at {o[0]} can: {actions} (after B and C move).')
+        lines.append('Answer: {"move_B": "N", "move_C": "stay", "action": "'+('throw_B' if holds_left<=0 else 'hold')+'"}')
+        # Off-field directions are not listed; if chosen anyway they act as a blocked move (stay).
+        menu={label:{n:([o[r][0]+int(delta[0]),o[r][1]+int(delta[1])] if n in legal(o[r]) else o[r][:]) for n,delta in zip(j.INTENTS[:-1],j.DIRECTIONS)} for r,label in ((1,'B'),(2,'C'))}
+    else:
+        menu={}
+        for k in range(3):
+            label=f'D{k+1}';menu[label]={}
+            for direction,delta in zip(j.INTENTS[:-1],j.DIRECTIONS):
+                q=(np.array(d[k])+delta).tolist()
+                menu[label][direction]=q if 0<=q[0]<10 and 0<=q[1]<20 else d[k][:]
+            lines.append(f'{k+1} at {d[k]} can move: '+', '.join(legal(d[k]))+'.')
+        lines.append('Answer: {"D1": "N", "D2": "stay", "D3": "SW"}')
+    return RULES,'\n'.join(lines),menu
+
+def llm(o,d,side,c,max_hold,marks,model,out,score=None,target=10,action_info=None,defense_info=None,team=None,session=None,prompt_version="v2",effort=None):
     prompt,menu=render_llm_prompt(o,d,side,c,max_hold,marks,score,target,defense_info,team)
+    rules,state,menu=render_llm_messages(o,d,side,c,max_hold,marks,score,target,defense_info,team) if prompt_version=="v2" else ("",prompt,menu)
+    prompt=rules+"\n"+state if rules else state
     def parse(answer):
         if isinstance(answer,str):answer=json.loads(re.search(r'\{[^{}]*\}',answer).group())
         if side==0:
@@ -388,7 +431,7 @@ def llm(o,d,side,c,max_hold,marks,model,out,score=None,target=10,action_info=Non
             y=[menu[f'D{k+1}'][answer[f'D{k+1}']] for k in range(3)];x=[p[:] for p in o];m=marks[:];r=0
             for k in range(3):
                 token=answer[f'D{k+1}']
-                if token.startswith('switch_D'):
+                if prompt_version=='v1' and token.startswith('switch_D'):
                     partner=int(token[-1])-1
                     if partner==k or answer[f'D{partner+1}']!=f'switch_D{k+1}':raise ValueError('nonreciprocal switch')
                     m[k]=marks[partner]
@@ -399,18 +442,19 @@ def llm(o,d,side,c,max_hold,marks,model,out,score=None,target=10,action_info=Non
         return x,y,r,m
     if session is not None:
         before=session.calls
-        result=session.request(prompt,parse,'decision')
+        session.rules=rules
+        result=session.request(state,parse,'decision')
         if result is None:
             session.scripted_fallbacks+=1
             result=scripted(o,d,side,c,max_hold,marks,action_info)
         return (*result,session.calls-before)
-    cache=out/'cache';cache.mkdir(parents=True,exist_ok=True);f=cache/(hashlib.sha256((model+prompt).encode()).hexdigest()+'.json')
+    cache=out/'cache';cache.mkdir(parents=True,exist_ok=True);f=cache/(hashlib.sha256((model+str(effort)+prompt_version+prompt).encode()).hexdigest()+'.json')
     calls=0
     for attempt in range(2):
         try:
             if f.exists():answer=json.loads(f.read_text())
             else:
-                calls+=1;proc=subprocess.run(['claude','-p','--model',model,'--output-format','json',prompt],capture_output=True,text=True,timeout=120,check=True)
+                calls+=1;proc=subprocess.run(['claude','-p','--model',model]+(['--effort',effort] if effort else [])+['--output-format','json',prompt],capture_output=True,text=True,timeout=120,check=True)
                 envelope=json.loads(proc.stdout)
                 if envelope.get('is_error'):raise ValueError('CLI error')
                 answer=envelope.get('result',envelope)
@@ -421,12 +465,15 @@ def llm(o,d,side,c,max_hold,marks,model,out,score=None,target=10,action_info=Non
             if f.exists():f.unlink()
     return (*scripted(o,d,side,c,max_hold,marks,action_info),calls)
 
-def game(team0,team1,seed,solver,max_hold=3,target=10,safety_cap=20000,model='haiku',out=Path('outputs_dev/v9'),first=0,pressure=1.,pull_min=2,pull_max=3,pull_run_turns=3,cover_speed=3,session=None):
+def game(team0,team1,seed,solver,max_hold=3,target=10,safety_cap=20000,model='haiku',out=Path('outputs_dev/v9'),first=0,pressure=1.,pull_min=2,pull_max=3,pull_run_turns=3,cover_speed=3,session=None,session_mode="turn",prompt_version="v2",effort=None):
     global PRESSURE
     PRESSURE=pressure
     if not 0<=pressure<=1:raise ValueError('pressure must be in [0,1]')
     if solver is not None and hasattr(solver,'pressure') and solver.pressure!=pressure:raise ValueError('solver pressure mismatch')
     if solver is not None and hasattr(solver,'pull_config') and solver.pull_config!=(pull_min,pull_max,pull_run_turns,cover_speed):raise ValueError('solver pull configuration mismatch')
+    if session_mode=="game" and session is None:
+        from learning import LearningSession
+        session=LearningSession(model,effort=effort,mode="game")
     started=time.monotonic();snapshot=session.snapshot() if session else None
     rng=random.Random(seed);teams=[team0,team1];active=first
     o,d,marks,pull=pull_setup(rng,pull_min,pull_max,pull_run_turns,cover_speed)
@@ -440,7 +487,7 @@ def game(team0,team1,seed,solver,max_hold=3,target=10,safety_cap=20000,model='ha
             x,y,r,m=solver.concrete(o,d,side,c,marks);action_info.update(getattr(solver,'last_action',{}))
         elif coach=='Scripted':x,y,r,m=scripted(o,d,side,c,max_hold,marks,action_info)
         else:
-            x,y,r,m,ncalls=llm(o,d,side,c,max_hold,marks,model,out,scores,target,action_info,defense_info,active if side==0 else 1-active,session);calls+=ncalls
+            x,y,r,m,ncalls=llm(o,d,side,c,max_hold,marks,model,out,scores,target,action_info,defense_info,active if side==0 else 1-active,session,prompt_version,effort);calls+=ncalls
         if side==0 and c==max_hold-1 and not r:raise RuntimeError('illegal forced hold')
         if side==1:defense_info=action_info.copy()
         rec=dict(action_names=action_info,turn=turn+1,side=side,team=active,coach=coach,hold_counter=c,o=x,d=y,marks=m,thrower=o[0],receiver=x[r] if r else None)
@@ -469,12 +516,12 @@ def game(team0,team1,seed,solver,max_hold=3,target=10,safety_cap=20000,model='ha
             defense_info=None
             active=1-active;side=0;c=0;pos_throws=0;pos_caught=0;start_spot=o[0][:]
         else:side=1-side
-    result=dict(model=model,pressure=pressure,pull_config=[pull_min,pull_max,pull_run_turns,cover_speed],pulls=pulls,teams=teams,seed=seed,first=first,score=scores,finished=max(scores)>=target,safety_cap_triggered=max(scores)<target,turns=len(history),throws=throws,completed=caught,llm_calls=calls,llm_decisions=sum(h['coach']=='LLM' for h in history),possessions=possessions,history=history)
+    result=dict(session_mode=session_mode,effort=effort,prompt_version=prompt_version,model=model,pressure=pressure,pull_config=[pull_min,pull_max,pull_run_turns,cover_speed],pulls=pulls,teams=teams,seed=seed,first=first,score=scores,finished=max(scores)>=target,safety_cap_triggered=max(scores)<target,turns=len(history),throws=throws,completed=caught,llm_calls=calls,llm_decisions=sum(h['coach']=='LLM' for h in history),possessions=possessions,history=history)
 
     if session is not None:
         from learning import game_metrics
         metrics=game_metrics(result)
-        lessons=session.game_feedback(metrics)
+        lessons=session.game_feedback(metrics) if session_mode=="run" else []
         result.update(lessons=lessons,accumulated_lessons=session.lessons[:],learning=session.since(snapshot),metrics=metrics)
         result['llm_calls']=result['learning']['calls']
     if session is not None:result['wall_seconds']=time.monotonic()-started
@@ -496,7 +543,7 @@ def init_worker(path,args):
     if 'Calculator' in (args.team0,args.team1):
         _WORKER=load_solver(path)
 def worker(i):
-    a=_ARGS;return game(a.team0,a.team1,a.seed+i,_WORKER,a.max_hold,a.target,a.safety_cap,a.model,a.out,i%2,a.pressure,a.pull_min,a.pull_max,a.pull_run_turns,a.cover_speed)
+    a=_ARGS;return game(a.team0,a.team1,a.seed+i,_WORKER,a.max_hold,a.target,a.safety_cap,a.model,a.out,i%2,a.pressure,a.pull_min,a.pull_max,a.pull_run_turns,a.cover_speed,session_mode=a.session_mode,prompt_version=a.prompt,effort=a.effort)
 
 def summarize(games):
     dist=collections.Counter(f'{g["score"][0]}-{g["score"][1]}' for g in games)
@@ -504,34 +551,38 @@ def summarize(games):
     return dict(n=len(games),final_scores=dict(sorted(dist.items())),wins_team0=sum(g['score'][0]>g['score'][1] for g in games),points_per_possession=[sum(p['outcome']=='score' for p in poss if p['team']==t)/max(1,sum(p['team']==t for p in poss)) for t in (0,1)],completion_rate=sum(g['completed'] for g in games)/max(1,sum(g['throws'] for g in games)),throws=sum(g['throws'] for g in games),mean_turns=float(np.mean([g['turns'] for g in games])),mean_coach_decisions=float(np.mean([g['turns']/2 for g in games])),safety_cap_triggers=sum(g['safety_cap_triggered'] for g in games),possessions=len(poss))
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--learn',action='store_true');p.add_argument('--session-id');p.add_argument('--cover-speed',type=int,default=3);p.add_argument('--pressure',type=float,default=1.);p.add_argument('--pull-min',type=int,default=2);p.add_argument('--pull-max',type=int,default=3);p.add_argument('--pull-run-turns',type=int,default=3);p.add_argument('--team0',choices=['Calculator','Scripted','LLM'],default='Calculator');p.add_argument('--team1',choices=['Calculator','Scripted','LLM'],default='Scripted');p.add_argument('--n',type=int,default=20);p.add_argument('--jobs',type=int,default=2);p.add_argument('--samples',type=int,default=8);p.add_argument('--max-hold',type=int,default=3);p.add_argument('--target',type=int,default=10);p.add_argument('--safety-cap',type=int,default=20000);p.add_argument('--model',choices=['haiku','opus'],default='haiku');p.add_argument('--out',type=Path,default=Path('outputs_dev/v9'));p.add_argument('--seed',type=int,default=1700);p.add_argument('--rebuild',action='store_true');p.add_argument('--objective',choices=['discounted','reach'],default='discounted');a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--prompt',choices=['v1','v2'],default='v2');p.add_argument('--effort',choices=['low','medium','high']);p.add_argument('--session-mode',choices=['turn','game','run'],default='turn');p.add_argument('--learn',action='store_true');p.add_argument('--session-id');p.add_argument('--cover-speed',type=int,default=3);p.add_argument('--pressure',type=float,default=1.);p.add_argument('--pull-min',type=int,default=2);p.add_argument('--pull-max',type=int,default=3);p.add_argument('--pull-run-turns',type=int,default=3);p.add_argument('--team0',choices=['Calculator','Scripted','LLM'],default='Calculator');p.add_argument('--team1',choices=['Calculator','Scripted','LLM'],default='Scripted');p.add_argument('--n',type=int,default=20);p.add_argument('--jobs',type=int,default=2);p.add_argument('--samples',type=int,default=8);p.add_argument('--max-hold',type=int,default=3);p.add_argument('--target',type=int,default=10);p.add_argument('--safety-cap',type=int,default=20000);p.add_argument('--model',choices=['haiku','opus'],default='haiku');p.add_argument('--out',type=Path,default=Path('outputs_dev/v9'));p.add_argument('--seed',type=int,default=1700);p.add_argument('--rebuild',action='store_true');p.add_argument('--objective',choices=['discounted','reach'],default='discounted');a=p.parse_args()
+    if a.learn:a.session_mode="run"
     if min(a.max_hold,a.target,a.n,a.jobs,a.samples,a.cover_speed)<1:p.error('positive counts required')
     if not 0<=a.pressure<=1:p.error('pressure must be in [0,1]')
-    if a.learn and (a.team0,a.team1).count('LLM')!=1:p.error('--learn requires exactly one LLM team')
-    if a.session_id and not a.learn:p.error('--session-id requires --learn')
+    if a.session_mode!="turn" and (a.team0,a.team1).count('LLM')!=1:p.error('--learn requires exactly one LLM team')
+    if a.session_id and a.session_mode!="run":p.error('--session-id requires --learn')
     a.out.mkdir(parents=True,exist_ok=True);cache=a.out/'solver.pkl';start=time.monotonic()
     if 'Calculator' in (a.team0,a.team1):
         if a.rebuild or not cache.exists():Solver(a.samples,a.max_hold,objective=a.objective,out=a.out,pressure=a.pressure,pull_min=a.pull_min,pull_max=a.pull_max,pull_run_turns=a.pull_run_turns,cover_speed=a.cover_speed)
         else:
             s=load_solver(cache)
             if getattr(s,'pressure',None)!=a.pressure or getattr(s,'pull_config',None)!=(a.pull_min,a.pull_max,a.pull_run_turns,a.cover_speed) or s.max_hold!=a.max_hold or s.info['samples_per_state']!=a.samples or getattr(s,'objective','discounted')!=a.objective:raise ValueError('cache configuration mismatch; use --rebuild')
-    if a.learn:
+    if a.session_mode=="run":
         from learning import LearningSession, write_learning_metrics
-        session=LearningSession(a.model,a.session_id)
+        session=LearningSession(a.model,a.session_id,effort=a.effort)
         a.session_id=session.session_id
         print('Learning mode: one process, sequential games; --jobs ignored. Session '+session.session_id,flush=True)
         solver=load_solver(cache) if 'Calculator' in (a.team0,a.team1) else None
         games=[]
         for i in range(a.n):
-            g=game(a.team0,a.team1,a.seed+i,solver,a.max_hold,a.target,a.safety_cap,a.model,a.out,i%2,a.pressure,a.pull_min,a.pull_max,a.pull_run_turns,a.cover_speed,session)
+            g=game(a.team0,a.team1,a.seed+i,solver,a.max_hold,a.target,a.safety_cap,a.model,a.out,i%2,a.pressure,a.pull_min,a.pull_max,a.pull_run_turns,a.cover_speed,session,a.session_mode,a.prompt,a.effort)
             g['game_index']=i+1;games.append(g)
             (a.out/f'{a.team0}_vs_{a.team1}_games.json').write_text(json.dumps(games))
             write_learning_metrics(games,a.out)
             print(json.dumps({'game':i+1,'score':g['score'],'lessons':g['lessons'],'learning':{k:v for k,v in g['learning'].items() if k!='events'}},indent=2),flush=True)
     else:
         with concurrent.futures.ProcessPoolExecutor(a.jobs,initializer=init_worker,initargs=(cache,a)) as pool:games=list(pool.map(worker,range(a.n)))
+    if a.session_mode=='game':
+        from learning import write_learning_metrics
+        write_learning_metrics(games,a.out)
     prefix=f'{a.team0}_vs_{a.team1}';(a.out/f'{prefix}_games.json').write_text(json.dumps(games));summary=summarize(games);summary['wall_seconds']=time.monotonic()-start
-    if a.learn:
+    if a.session_mode=="run":
         summary['learning']={key:sum(g['learning'][key] for g in games) for key in ('calls','failures','session_fallbacks','scripted_fallbacks')}
     (a.out/f'{prefix}_run.json').write_text(json.dumps({**vars(a),'out':str(a.out),'wall_seconds':summary['wall_seconds']},indent=2))
     (a.out/f'{prefix}_summary.json').write_text(json.dumps(summary,indent=2));print(json.dumps(summary,indent=2),flush=True)
