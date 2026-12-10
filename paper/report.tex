@@ -8,7 +8,7 @@
 
 \begin{document}
 
-\title{Solved or Generated? A Reachability-Game Coach versus an LLM Coach in 3v3 Ultimate Frisbee}
+\title{Solved, Designed or Generated? A Reachability-Game Coach, an Expert Playbook and an LLM Coach in 3v3 Ultimate Frisbee}
 
 \author{\IEEEauthorblockN{Harrison Chojnowski}
 \IEEEauthorblockA{Dept.\ of Computer \& Information Science \& Engineering\\
@@ -23,13 +23,13 @@ lew@ufl.edu}}
 \maketitle
 
 \begin{abstract}
-We compare a coach solved with formal methods against a large language model coach in a turn-based 3v3 ultimate frisbee simulator fitted to 84,099 professional throws. The solved coach abstracts the $\sim\!10^{13}$-state game to $182{,}250$ states, treats each possession as a two-player stochastic reachability game, and computes the scoring probability with max--min value iteration and the positive and almost-sure regions with attractor computations. It beats a scripted baseline in 37 of 40 games. Claude Opus, given only a sketch of the field and the legal moves, splits 10 games with the solved coach (5--5, 36--39 in points) and beats the baseline 7--3. Its solved values are accurate near the end-zone but optimistic far from it, by about 0.15 deep in the field, which locates the cost of the abstraction.
+We compare a coach solved with formal methods, a hand-designed expert playbook and a large language model coach in a turn-based 3v3 ultimate frisbee simulator fitted to 84,099 professional throws. The solved coach abstracts the $\sim\!10^{13}$-state game to $182{,}250$ states, treats each possession as a two-player stochastic reachability game, and computes the scoring probability with max--min value iteration and the positive and almost-sure regions with attractor computations. It beats a scripted baseline in 37 of 40 games. The playbook coach, a three-person Dominator set written as a fixed read order and never solved, beats the solved coach in 25 of 40 games and the baseline in 39 of 40. Claude Opus, given only a sketch of the field and the legal moves, splits 10 games with the solved coach (5--5, 36--39 in points) and beats the baseline 7--3. The Calculator's solved values are accurate near the end-zone but optimistic far from it, by about 0.15 deep in the field, which locates the cost of the abstraction.
 \end{abstract}
 
 \section{Introduction}
 A common approach in formal methods is to take a system that is too big to solve, build a smaller model of it, solve that model exactly, and carry the strategy back to the real system. The solution is only optimal for the smaller model, and how well it works in the real system depends on what the model leaves out. Team sports show this gap clearly: even a small game of ultimate has six players, a disc and throws that might not be caught, far too many positions to solve directly.
 
-A solved strategy is also not the only way to get a policy. A large language model (LLM) agent goes the other way: it sees the exact game state, but has no model of the game and no guarantee, and has to reason about every move on its own. We build a 3v3 ultimate simulator fitted to professional throwing data, solve an abstraction of it as a turn-based stochastic reachability game with value iteration and attractor computations, and have this solved coach (the Calculator) play an LLM coach and a scripted baseline under the same rules. This shows how far an abstraction-based solution carries into the real game, and whether a general-purpose model can match it.
+A solved strategy is also not the only way to get a policy. A large language model (LLM) agent goes the other way: it sees the exact game state, but has no model of the game and has to reason about every move on its own. We build a 3v3 ultimate simulator fitted to professional throwing data, solve an abstraction of it as a turn-based stochastic reachability game with value iteration and attractor computations, and have this solved coach (the Calculator) play an LLM coach and a scripted baseline under the same rules. A third kind of policy is expert knowledge: we also write a real three-person ultimate set, the Dominator, as a hand-designed playbook that is never solved. This shows how far an abstraction-based solution carries into the real game, and whether a general-purpose model or a human-designed playbook can match it.
 
 \section{Preliminaries and Problem Statement}
 We model 3v3 ultimate as a turn-based game on a $10\times20$ grid where each square is 5 yards, so the field is $50\times100$ yards. Rows 17--19 are the end-zone the offense is attacking. Each team has three identical players. Whenever possession changes, we rotate the field $180^\circ$ so the offense is always attacking up the field.
@@ -79,9 +79,9 @@ All & 84{,}099 & 94.1\% & -- \\
 
 \textbf{Turnovers.} If a throw fails because of distance, it counts as a drop, and the defense picks up the disc where the receiver is. If it fails because of defensive pressure, it counts as an interception, and the defense picks up the disc where that defender is.
 
-\textbf{Points and games.} A catch in rows 17--19 scores a point. The scoring team then pulls. The receiving team picks up the disc on rows 2--3, while the defenders run down the field three squares per beat for about four beats, following a scripted rule. Games are played to 10 points, and which team receives first alternates from game to game.
+\textbf{Points and games.} A catch in rows 17--19 scores a point. The scoring team then pulls. The receiving team picks up the disc on rows 2--3, while the defenders run down the field three squares per beat for about four beats, following a scripted rule. Games are played to 10 points (5 in games with the LLM), and which team receives first alternates from game to game.
 
-\textbf{Model.} Formally, the game is a two-player, zero-sum, turn-based stochastic game $\mathcal G=(S,S_{\mathrm{off}},S_{\mathrm{def}},A,P,\mathit{Goal})$~\cite{shapley1953}. A state $s\in S$ holds the six positions, which player holds the disc, the hold count and the side to move; $S_{\mathrm{off}}$ and $S_{\mathrm{def}}$ are the states where the offense and the defense move. $A(s)$ is the set of joint moves of the side to move, and $P(s'\mid s,a)$ is given by the movement rules and the catch model above. $\mathit{Goal}\subseteq S$ is the set of states just after a catch in the end-zone, and a turnover moves the game to an absorbing losing state $\mathit{lose}$.
+\textbf{Model.} Formally, the game is a two-player, zero-sum, turn-based stochastic game $\mathcal G=(S,S_{\mathrm{off}},S_{\mathrm{def}},A,T,\mathit{Goal})$~\cite{shapley1953}. A state $s\in S$ holds the six positions, which player holds the disc, the hold count and the side to move; $S_{\mathrm{off}}$ and $S_{\mathrm{def}}$ are the states where the offense and the defense move. $A(s)$ is the set of joint moves of the side to move, and $T(s'\mid s,a)$ is given by the movement rules and the catch model above. $\mathit{Goal}\subseteq S$ is the set of states just after a catch in the end-zone, and a turnover moves the game to an absorbing losing state $\mathit{lose}$.
 
 \textbf{Problem.} Within one possession, the offense's objective is the reachability property $\Diamond\,\mathit{Goal}$. For strategies $\sigma$ of the offense and $\tau$ of the defense, let $\Pr^{\sigma,\tau}_s(\Diamond\,\mathit{Goal})$ be the probability that the possession starting in $s$ scores. The value of the game is
 \begin{equation}
@@ -90,7 +90,7 @@ V^*(s)=\max_{\sigma}\min_{\tau}\Pr^{\sigma,\tau}_s(\Diamond\,\mathit{Goal}),
 and we also ask for the positive winning region $\{s: \exists\sigma\,\forall\tau,\ \Pr^{\sigma,\tau}_s(\Diamond\,\mathit{Goal})>0\}$ and the almost-sure winning region $\{s:\exists\sigma\,\forall\tau,\ \Pr^{\sigma,\tau}_s(\Diamond\,\mathit{Goal})=1\}$. The game has about $10^{13}$ states, which is too many to solve directly, so we solve an abstraction of it (Section~III) and play the resulting strategy in the real game. Our question is how this solved coach compares with an LLM coach that sees the exact state and a scripted baseline when they play each other, and how well the abstract value predicts real scoring.
 
 \section{Methods}
-Every coach plays the same game through the same interface: given the positions, the marks and the hold count, it returns each player's next square and, on offense, whether to throw and to whom. We built the simulator, the Calculator, the LLM coach and the scripted baseline. A hand-designed playbook coach based on a real three-person set was planned but is left for future work.
+Every coach plays the same game through the same interface: given the positions, the marks and the hold count, it returns each player's next square and, on offense, whether to throw and to whom. We built the simulator, the Calculator, the Dominator playbook, the LLM coach and the scripted baseline.
 
 \subsection{Calculator: abstraction}
 \textbf{Abstract state.} The Calculator replaces each real position with a rougher description of it. We split the field into 3 lanes and 5 depths, with the end-zone as its own depth, which gives 15 zones, and we only record which zone each offensive player is in. Each receiver also gets a coverage label for its nearest defender: close and in front, close and behind (within three squares), or far. Adding the hold count and whose turn it is gives $15^3\times3^2=30{,}375$ base states, times 3 hold values and 2 sides, for $182{,}250$ abstract states. The abstraction purposely forgets exactly where the defenders are and who is guarding whom. This blind spot is what we are testing when we compare it with the other policies.
@@ -104,13 +104,13 @@ Every coach plays the same game through the same interface: given the positions,
 \textbf{Solution.} We compute $V$ with value iteration for maximal reachability probability, extended to two players in the same way the game attractor extends reachability to games: in states where the offense moves we take the maximum over actions, and in states where the defense moves we take the minimum,
 \begin{equation}
 \begin{aligned}
-V_{k+1}(s)&=\operatorname*{max/min}_{a}\sum_{s'}\hat P(s'\mid s,a)\,V_k(s'),\\
+V_{k+1}(s)&=\operatorname*{max/min}_{a}\sum_{s'}\hat T(s'\mid s,a)\,V_k(s'),\\
 V_k(\mathit{Goal})&=1,\qquad V_k(\mathit{lose})=0 .
 \end{aligned}
 \end{equation}
-Starting from $V_0=0$, $V_k(s)$ is the best probability of scoring within $k$ steps, so it increases to the reachability value~\cite{condon1992,baier2008}. We stop when no value changes by more than $10^{-7}$, which takes 183 iterations (about 2 minutes to build the model and 4 to solve). From a pull, the solved probability of scoring the possession is 0.66.
+Starting from $V_0=0$, $V_k(s)$ is the best probability of scoring within $k$ steps, so it increases to the reachability value~\cite{condon1992,baier2008}. We stop when no value changes by more than $10^{-7}$.
 
-\textbf{Qualitative regions.} On the same abstract game we also compute two qualitative regions, with the defense as the adversary. The positive region, where the offense can score with positive probability whatever the defense does, is the game attractor of $\mathit{Goal}$ on the graph of transitions with nonzero probability. The almost-sure region is the almost-sure attractor, the nested fixpoint built from $\mathrm{APre}(X,Y)$: the offense needs some action, and the defense is held to all of its actions, that stays inside $Y$ with probability 1 and reaches $X$ with positive probability. The positive region is all $182{,}250$ states and the almost-sure region is empty: every throw can be dropped or intercepted, so no strategy scores with certainty, and the quantitative value is what separates good positions from bad ones.
+\textbf{Qualitative regions.} On the same abstract game we also compute two qualitative regions, with the defense as the adversary. The positive region, where the offense can score with positive probability whatever the defense does, is the game attractor of $\mathit{Goal}$ on the graph of transitions with nonzero probability. The almost-sure region is the almost-sure attractor, the nested fixpoint built from $\mathrm{APre}(X,Y)$: the offense needs some action, and the defense is held to all of its actions, that stays inside $Y$ with probability 1 and reaches $X$ with positive probability.
 
 \textbf{Scalability.} Solving the real game directly is not possible: it has about $10^{13}$ positions. The abstraction is what makes value iteration and the attractor computations feasible, since the abstract game has $182{,}250$ states and each value-iteration pass is a set of sparse matrix--vector products. Shrinking to 2v2 would make an exact solution possible, but then the solved coach would see the true state, and the comparison with the other coaches would no longer test what an abstraction leaves out.
 
@@ -118,6 +118,11 @@ Starting from $V_0=0$, $V_k(s)$ is the best probability of scoring within $k$ st
 
 
 The Calculator is the only coach built from a formal model; it uses the same solved values on defense, where the defense minimizes the offense's scoring probability.
+
+\subsection{Dominator set (hand-designed playbook)}
+The Dominator coach is a rule table for a real three-person set; it is never solved and uses no value function. Of the two receivers, whichever pairing needs less running takes the two slots: the dump two squares behind the thrower and two to the force side (45$^\circ$ back), and the upfield cutter four squares upfield and one to the break side. After every catch the catcher is the new thrower and the other two re-take the slots, which is the give-and-go reset. In the middle of the field the upfield cutter can cut under to the force side, deep to the break side, or slash to the break side, and the dump can strike up the force side, go up the line, or swing behind the disc. On the break sideline the upfield player stacks straight up the line. On the force sideline the disc is trapped, and the dump's exits are a centering pass into the middle or a super-negative throw four rows back. Every throw goes to the square the receiver reaches that turn, so the centering pass is a throw to the space the receiver is running into. The thrower checks looks in a fixed order: deep, break slash, strike, upline, under, then the resets (swing, centering pass, super negative).
+
+A look is thrown only if it clears a catch bar: a catch chance of at least 0.95 and a gain of at least 2 rows, or 0.85 if the catch scores. Otherwise the thrower holds, and each receiver keeps running the cut with the best catch chance plus 0.01 per row at its destination. On the forced third decision the thrower takes the look with the best catch chance plus 0.01 per row gained, which is where the resets come in. On defense the Dominator uses the Scripted man defense. Our proposal planned to adjust the order and thresholds of the reads until the playbook reliably beat Scripted; the catch-bar tuning did this. We tuned the bar against Scripted on game seeds 1700 and up and confirmed it on fresh seeds 9000 and up, where it beat Scripted in 38 of 40 games and the Calculator in 26 of 40.
 
 \subsection{LLM coach}
 The LLM coach is Claude Opus at low reasoning effort, which we call through the \texttt{claude -p} command-line tool~\cite{claude}. In the current prompt, it is told the rules once, including the catch curve in words with its 10, 40 and 60-yard values. On each turn after that, it only gets the game state, drawn as an ASCII sketch of the field, along with the score, how many holds are left and the list of legal moves. The prompt gives no catch odds for each option, no rankings and no advice, so the LLM has to judge how risky each throw is from the state on its own. On offense, it picks a move for each receiver and whether to throw and to whom. On defense, it can move each defender freely (stay or one of 8 directions) instead of choosing from the Calculator's modes. It answers in JSON with named fields. If an answer is invalid, we retry once, and after that we use the Scripted move. 
@@ -128,24 +133,25 @@ The LLM keeps one session per game: it sees its earlier turns in that game and i
 The Scripted coach follows a fixed set of rules. On offense, the receivers cut forward into open space. The thrower throws to the best forward target if its catch chance is at least 0.65 and holds otherwise, and throws to the best available target when it is forced to throw. On defense, each defender plays tight in front of their mark and poaches when their mark is more than 7 squares from the disc (deep when near the end-zone), and the mark doubles when the receivers bunch up near the thrower.
 
 \subsection{Calibration}
-We pick the pressure knob $P$ with a grid search over $P\in\{0.1,0.2,0.35,0.5\}$. At each value, we play 20 games to 10 of the Calculator against itself and measure the squared relative error against 2025 UFA statistics~\cite{ufa}. At $P=0.1$, the simulation has a 93.0\% completion rate (UFA: 94.1\%), the receiving team scores 55.1\% of points (53.5\%), there are 0.58 turnovers per point (0.82), and there are 5.8 passes per goal (8.3).
+We pick the pressure knob $P$ with a grid search over $P\in\{0.1,0.2,0.35,0.5\}$. At each value, we play 20 games to 10 of the Calculator against itself and measure the squared relative error against 2025 UFA statistics~\cite{ufa}. At $P=0.1$, the simulation has a 93.0\% completion rate (UFA: 94.1\%), the receiving team scores 55.1\% of points (53.5\%), there are 0.58 turnovers per point (0.82), and there are 5.8 passes per goal (8.3). $P=0.1$ is the smallest value we tried, so the best fit may lie lower, and the simulation still has fewer turnovers and shorter scoring possessions than UFA play.
 
 
 \subsection{Experiments}
-The three coaches play a round robin. Calculator against Scripted, and the Calculator and Scripted each against itself, are played for 20 games to 10 with each team starting on offense in half of them. The LLM plays the Calculator and Scripted for 10 games to 5 each, with one session per game. For every matchup we report wins and points per possession on offense with 95\% bootstrap intervals over games. To test the abstraction, we compare the solved value $V$ of the abstract state at the start of each possession with whether that possession actually scored.
+The coaches play a round robin. Calculator against Scripted, Dominator against the Calculator and Dominator against Scripted are each 40 games to 10, 20 with each coach as the first-listed team, and each team receives first in half of them. The Calculator, Scripted and the Dominator each play themselves for 20 games to 10. The LLM plays the Calculator and Scripted for 10 games to 5 each, with one session per game. For every matchup we report wins and points per possession on offense with 95\% bootstrap intervals over games. To test the abstraction, we compare the solved value $V$ of the abstract state at the start of each possession with whether that possession actually scored.
 
 \section{Team Contributions}
-Both team members contributed equally. Harrison Chojnowski focused on the LLM coach, the simulation setup and calibration, and the scripted baseline. William Le focused on the Calculator's abstraction and solution algorithm and on the hand-designed playbook coach.
+Both team members contributed equally. Harrison Chojnowski focused on the LLM coach, the simulation setup and calibration, and the scripted baseline. William Le focused on the Calculator's abstraction and solution algorithm and on the hand-designed Dominator coach.
 
 \section{Results and Discussion}
 \subsection{Solving the abstract game}
-Value iteration converges in 183 iterations to a tolerance of $10^{-7}$ (about 2 minutes to build the model and 4 to solve it). From a pull, the solved probability that the receiving team scores the possession is $0.66$. The positive region is all $182{,}250$ states and the almost-sure region is empty: every throw can be dropped or intercepted, so no strategy guarantees a score, and only the quantitative value separates good positions from bad ones.
+Value iteration converges in 183 iterations to a tolerance of $10^{-7}$ (about 2 minutes to build the model and 4 to solve it). From a pull, the solved probability that the receiving team scores the possession is $0.66$. The positive region is all $182{,}250$ states and the almost-sure region is empty: every throw can be dropped or intercepted, so no strategy scores with certainty, and only the quantitative value separates good positions from bad ones.
 
 \subsection{Round robin}
 \begin{table}[t]
-\caption{Round robin results. PPP is points per possession on offense with 95\% bootstrap intervals over games.}
+\caption{Round robin results. PPP is points per possession on offense with 95\% bootstrap intervals over games. The Dominator defends with Scripted's man defense, so a row with the Dominator as defense measures that defense.}
 \label{tab:rr}
 \centering
+\setlength{\tabcolsep}{4pt}
 \begin{tabular}{@{}lccc@{}}
 \hline
 Offense vs.\ defense & Games won & PPP & Turnovers/poss. \\
@@ -158,6 +164,11 @@ Opus vs.\ Calculator & 5/10 & 0.51 [0.39, 0.62] & 0.49 \\
 Calculator vs.\ Opus & 5/10 & 0.55 [0.42, 0.72] & 0.45 \\
 Opus vs.\ Scripted & 7/10 & 0.58 [0.51, 0.70] & 0.42 \\
 Scripted vs.\ Opus & 3/10 & 0.39 [0.27, 0.46] & 0.61 \\
+Dominator vs.\ Calculator & 25/40 & 0.70 [0.66, 0.74] & 0.30 \\
+Calculator vs.\ Dominator & 15/40 & 0.63 [0.60, 0.66] & 0.37 \\
+Dominator vs.\ Scripted & 39/40 & 0.72 [0.70, 0.78] & 0.28 \\
+Scripted vs.\ Dominator & 1/40 & 0.37 [0.32, 0.40] & 0.63 \\
+Dominator vs.\ Dominator & -- & 0.66 [0.61, 0.72] & 0.34 \\
 \hline
 \end{tabular}
 \end{table}
@@ -169,6 +180,9 @@ Table~\ref{tab:rr} and Fig.~\ref{fig:ppp} give the results. The Calculator beats
 \caption{Points per possession for each offense (rows) against each defense (columns), pooled over both sides of each matchup.}
 \label{fig:ppp}
 \end{figure}
+
+\subsection{Dominator playbook}
+The Dominator is the best offense in the round robin. Against the Calculator's defense it scores 0.70 points per possession, above the Calculator's 0.63 against the Dominator's (Scripted) defense, and it wins 25 of 40 games. Like the Calculator against Scripted, it wins through fewer turnovers (0.30 per possession against 0.37) rather than faster scoring. It holds often: 61\% of its throws against the Calculator come at the hold limit, and 42\% of its throws in that matchup are deep shots. Against Scripted it wins 39 of 40 games and scores 0.72 points per possession. A first version lost every game to Scripted: with a catch bar of 0.8, a look was taken after the receiver's first one-square step, so 90\% of its throws were short unders gaining about half a row each, and more of its possessions ended in interceptions than in scores or drops.
 
 \subsection{Does the abstraction predict real scoring?}
 In Calculator self-play, where both sides play the solved strategies the value assumes, the mean solved value at the start of a possession is $0.72$ but only $0.62$ of possessions score (Fig.~\ref{fig:cal}). The gap is almost all in low-value states such as pulls and pickups deep in the field: for the 387 possessions with a value below $0.7$, the mean value is $0.67$ but only $0.52$ score. Where the value is above $0.8$, near the end-zone, it is accurate ($0.87$ predicted and $0.87$ actual over 125 possessions). Long possessions involve many throws, and each throw is where the abstraction's blind spot, the exact defender positions, matters, so the error compounds with distance. Against Scripted the gap is larger still (0.72 predicted, 0.42 actual for Scripted's offense), since the value assumes the offense plays the solved strategy.
@@ -185,9 +199,9 @@ Opus played all 20 games without an invalid answer or a fallback to the scripted
 
 
 \subsection{Lessons and future directions}
-\textbf{Lessons.} The main lesson is how hard it is to carry these algorithms into a real setting and keep their optimality. Value iteration and the attractor computations are exact and easy to check, but only on a model small enough to solve, and the real game had to be abstracted by a factor of about $10^{8}$ to get there. The solution is optimal for that abstraction, not for the game: its values are accurate near the end-zone and optimistic by about 0.15 deep in the field, exactly where the forgotten defender positions matter on every throw. Even the qualitative answers change meaning: the almost-sure region is empty because every throw can fail, so in a sport like this a formal guarantee has to be quantitative to say anything.
+\textbf{Lessons.} The main lesson is how hard it is to carry these algorithms into a real setting and keep their optimality. Value iteration and the attractor computations are exact and easy to check, but only on a model small enough to solve, and the real game had to be abstracted by a factor of about $10^{8}$ to get there. The solution is optimal for that abstraction, not for the game: its values are accurate near the end-zone and optimistic by about 0.15 deep in the field, exactly where the forgotten defender positions matter on every throw. Even the qualitative answers change meaning: the almost-sure region is empty because every throw can fail, so in a sport like this a formal result has to be quantitative to say anything. That a hand-designed playbook beats the solved coach suggests that, in this game, the abstraction's blind spot costs more than solving it exactly buys.
 
-\textbf{Future directions.} The abstraction could be refined where the value is least accurate, for example with finer zones or defender distances deep in the field, or with abstraction refinement guided by the gap between predicted and actual scoring. Beyond tabular solutions, more advanced transition estimates and specialized deep learning, such as a value network or reinforcement learning trained in the simulator and checked against the solved values, could scale to the full state without a hand-made abstraction. Other extensions are the hand-designed playbook coach, zone defense, and longer LLM runs with memory across games.
+\textbf{Future directions.} The abstraction could be refined where the value is least accurate, for example with finer zones or defender distances deep in the field, or with abstraction refinement guided by the gap between predicted and actual scoring. Beyond tabular solutions, more advanced transition estimates and specialized deep learning, such as a value network or reinforcement learning trained in the simulator and checked against the solved values, could scale to the full state without a hand-made abstraction. Other extensions are a defense for the Dominator, zone defense, and longer LLM runs with memory across games.
 
 \begin{thebibliography}{9}
 \bibitem{ufa} Ultimate Frisbee Association, ``UFA statistics API: 2025 season games and game events,'' [Online]. Available: \url{https://www.backend.ufastats.com/api/v1/gameEvents}. Accessed: Nov.\ 2026.
