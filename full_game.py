@@ -299,6 +299,16 @@ def scripted(o,d,side,c,max_hold,marks,action_info=None):
     if action_info is not None:action_info.update(modes={f'D{k+1}':MODES[v] for k,v in enumerate(modes)},switch=list(pair) if pair else None)
     return x[0].tolist(),y[0].tolist(),0,mm[0].tolist()
 
+def dominator(o,d,side,c,max_hold,marks,action_info=None):
+    # The Dominator set is an offense playbook only; on defense it plays Scripted's man defense.
+    if side==1:return scripted(o,d,side,c,max_hold,marks,action_info)
+    import dominator as dom
+    p_catch=lambda x,y,r:float(throw_model(np.array(x)[None],np.array(y)[None],r)[0][0])
+    x,r,info=dom.decide(o,d,c,max_hold,p_catch)
+    x,y=u.resolve(x,[q[:] for q in d],0,o,d)
+    if action_info is not None:action_info.update(info)
+    return x,y,r,marks[:]
+
 def offense_menu(o,d):
     """Exact post-resolution joint outcomes; base rows assume other receiver stays."""
     oo=np.array(o)[None];dd=np.array(d)[None];props=j.proposals(oo,dd)
@@ -489,6 +499,7 @@ def game(team0,team1,seed,solver,max_hold=3,target=10,safety_cap=20000,model='ha
         if coach=='Calculator':
             x,y,r,m=solver.concrete(o,d,side,c,marks);action_info.update(getattr(solver,'last_action',{}))
         elif coach=='Scripted':x,y,r,m=scripted(o,d,side,c,max_hold,marks,action_info)
+        elif coach=='Dominator':x,y,r,m=dominator(o,d,side,c,max_hold,marks,action_info)
         else:
             team=active if side==0 else 1-active
             x,y,r,m,ncalls=llm(o,d,side,c,max_hold,marks,model,out,scores,target,action_info,defense_info,team,sessions[team] if sessions else session,prompt_version,effort);calls+=ncalls
@@ -560,7 +571,7 @@ def summarize(games):
     return dict(n=len(games),final_scores=dict(sorted(dist.items())),wins_team0=sum(g['score'][0]>g['score'][1] for g in games),points_per_possession=[sum(p['outcome']=='score' for p in poss if p['team']==t)/max(1,sum(p['team']==t for p in poss)) for t in (0,1)],completion_rate=sum(g['completed'] for g in games)/max(1,sum(g['throws'] for g in games)),throws=sum(g['throws'] for g in games),mean_turns=float(np.mean([g['turns'] for g in games])),mean_coach_decisions=float(np.mean([g['turns']/2 for g in games])),safety_cap_triggers=sum(g['safety_cap_triggered'] for g in games),possessions=len(poss))
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--prompt',choices=['v1','v2'],default='v2');p.add_argument('--effort',choices=['low','medium','high']);p.add_argument('--session-mode',choices=['turn','game','run'],default='turn');p.add_argument('--learn',action='store_true');p.add_argument('--session-id');p.add_argument('--cover-speed',type=int,default=3);p.add_argument('--pressure',type=float,default=1.);p.add_argument('--pull-min',type=int,default=2);p.add_argument('--pull-max',type=int,default=3);p.add_argument('--pull-run-turns',type=int,default=3);p.add_argument('--team0',choices=['Calculator','Scripted','LLM'],default='Calculator');p.add_argument('--team1',choices=['Calculator','Scripted','LLM'],default='Scripted');p.add_argument('--n',type=int,default=20);p.add_argument('--jobs',type=int,default=2);p.add_argument('--samples',type=int,default=8);p.add_argument('--max-hold',type=int,default=3);p.add_argument('--target',type=int,default=10);p.add_argument('--safety-cap',type=int,default=20000);p.add_argument('--model',choices=['haiku','opus'],default='haiku');p.add_argument('--out',type=Path,default=Path('outputs_dev/v9'));p.add_argument('--seed',type=int,default=1700);p.add_argument('--rebuild',action='store_true');p.add_argument('--objective',choices=['discounted','reach'],default='discounted');a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--prompt',choices=['v1','v2'],default='v2');p.add_argument('--effort',choices=['low','medium','high']);p.add_argument('--session-mode',choices=['turn','game','run'],default='turn');p.add_argument('--learn',action='store_true');p.add_argument('--session-id');p.add_argument('--cover-speed',type=int,default=3);p.add_argument('--pressure',type=float,default=1.);p.add_argument('--pull-min',type=int,default=2);p.add_argument('--pull-max',type=int,default=3);p.add_argument('--pull-run-turns',type=int,default=3);p.add_argument('--team0',choices=['Calculator','Scripted','Dominator','LLM'],default='Calculator');p.add_argument('--team1',choices=['Calculator','Scripted','Dominator','LLM'],default='Scripted');p.add_argument('--n',type=int,default=20);p.add_argument('--jobs',type=int,default=2);p.add_argument('--samples',type=int,default=8);p.add_argument('--max-hold',type=int,default=3);p.add_argument('--target',type=int,default=10);p.add_argument('--safety-cap',type=int,default=20000);p.add_argument('--model',choices=['haiku','opus'],default='haiku');p.add_argument('--out',type=Path,default=Path('outputs_dev/v9'));p.add_argument('--seed',type=int,default=1700);p.add_argument('--rebuild',action='store_true');p.add_argument('--objective',choices=['discounted','reach'],default='discounted');a=p.parse_args()
     if a.learn:a.session_mode="run"
     if min(a.max_hold,a.target,a.n,a.jobs,a.samples,a.cover_speed)<1:p.error('positive counts required')
     if not 0<=a.pressure<=1:p.error('pressure must be in [0,1]')
