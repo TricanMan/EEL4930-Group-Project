@@ -181,14 +181,8 @@ In Calculator self-play, where both sides play the solved strategies the value a
 \end{figure}
 
 \subsection{LLM coach}
-Opus played all 20 games without an invalid answer or a fallback to the scripted move (3{,}868 decisions). It reaches the Calculator's level without any model of the game, but it does not exceed it: its offense against the Calculator (0.51) is below the Calculator's offense against Opus (0.55), and its turnover rate is higher (0.49 against 0.45 per possession). Its results also vary much more from game to game (Fig.~\ref{fig:opus}), from 0.25 to 0.71 points per possession against the Calculator, since each game starts a fresh session and its play depends on how it reads each sketch. Each decision is a model call, so 20 games took about 40 minutes of wall time with five games in parallel, while the Calculator decides in milliseconds after a six-minute solve. With 10 games per matchup the intervals are wide, so we read the Opus--Calculator result as a tie rather than a ranking.
+Opus played all 20 games without an invalid answer or a fallback to the scripted move (3{,}868 decisions). It reaches the Calculator's level without any model of the game, but it does not exceed it: its offense against the Calculator (0.51) is below the Calculator's offense against Opus (0.55), and its turnover rate is higher (0.49 against 0.45 per possession). Its results also vary much more from game to game, from 0.25 to 0.71 points per possession against the Calculator, since each game starts a fresh session and its play depends on how it reads each sketch. Each decision is a model call, so 20 games took about 40 minutes of wall time with five games in parallel, while the Calculator decides in milliseconds after a six-minute solve. With 10 games per matchup the intervals are wide, so we read the Opus--Calculator result as a tie rather than a ranking.
 
-\begin{figure}[t]
-\centering
-\includegraphics[width=\columnwidth]{figures/opus_games_paper.pdf}
-\caption{Opus points per possession in each game, one session per game.}
-\label{fig:opus}
-\end{figure}
 
 \subsection{Lessons and future directions}
 \textbf{Lessons.} The main lesson is how hard it is to carry these algorithms into a real setting and keep their optimality. Value iteration and the attractor computations are exact and easy to check, but only on a model small enough to solve, and the real game had to be abstracted by a factor of about $10^{8}$ to get there. The solution is optimal for that abstraction, not for the game: its values are accurate near the end-zone and optimistic by about 0.15 deep in the field, exactly where the forgotten defender positions matter on every throw. Even the qualitative answers change meaning: the almost-sure region is empty because every throw can fail, so in a sport like this a formal guarantee has to be quantitative to say anything.

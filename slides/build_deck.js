@@ -132,8 +132,11 @@ function figureSlide(s, file, stats) {
   s = content(pres, "Does the model predict reality?", "pred");
   figureSlide(s, "calibration_slide.png", [["0.87", "scored near the end zone (0.87 predicted)", HEX.blue], ["0.52", "scored from deep (0.67 predicted)", HEX.coral]]);
 
-  s = content(pres, "Opus game by game", "llm");
-  figureSlide(s, "opus_games_slide.png", [["0.51", "Opus pts/poss. vs Calculator (0.55 the other way)", HEX.coral], ["0", "invalid answers in 3,868 moves", HEX.blue]]);
+  s = content(pres, "Opus", "llm");
+  const o = cols(3, Y, 2.8);
+  S.stat(s, "5 – 5", "vs Calculator (0.51 vs 0.55 pts/poss.)", ...o[0], HEX.coral);
+  S.stat(s, "7 – 3", "vs Scripted (0.58 vs 0.39 pts/poss.)", ...o[1], HEX.blue);
+  S.stat(s, "0", "invalid answers in 3,868 moves", ...o[2], HEX.gray);
 
   s = content(pres, "Lessons and next steps", "lessons");
   const l = cols(3, Y, 2.6);

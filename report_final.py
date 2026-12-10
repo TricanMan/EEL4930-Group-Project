@@ -21,6 +21,7 @@ RUNS = {  # label: (games file, LLM memory mode or None)
     "Scripted vs Scripted": ("outputs_dev/v12_reach/Scripted_vs_Scripted_games.json", None),
     "Opus vs Calculator (per game)": ("outputs_dev/v13_opus/game_calc/LLM_vs_Calculator_games.json", "game"),
     "Opus vs Scripted (per game)": ("outputs_dev/v13_opus/game_scr/LLM_vs_Scripted_games.json", "game"),
+    "Opus vs Opus (per game)": ("outputs_dev/v13_opus/game_opus/LLM_vs_LLM_games.json", "game"),
 }
 NAME = {"LLM": "Opus"}
 
@@ -138,21 +139,6 @@ def figures(results):
         ax.set_xlabel("Solved P(score) at possession start"); ax.set_ylabel("Actual scoring rate")
         ax.set_title("Solved vs real" if kind == "slide" else "")
         fg.tight_layout(); save(fg, OUT / f"calibration_{kind}.{'pdf' if kind == 'paper' else 'png'}")
-    # 3 Opus per-game points per possession, by memory mode.
-    llm = {k: r for k, r in results.items() if not k.startswith("_") and r["memory"]}
-    if llm:
-        for kind, (w, h) in (("paper", (3.4, 2.6)), ("slide", (7.6, 4.8))):
-            fg, ax = fig(w, h)
-            style = {"Calculator": COL["blue"], "Scripted": COL["gray"]}
-            for k, r in llm.items():
-                opp = r["teams"][1]
-                ax.plot(range(1, len(r["per_game_ppp"]) + 1), r["per_game_ppp"], "o-" if r["memory"] == "run" else "o--",
-                        color=style.get(opp, COL["coral"]), label=f"vs {opp}, " + ("one session" if r["memory"] == "run" else "per game"))
-            ax.set_xlabel("Game"); ax.set_ylabel("Opus points per possession"); ax.set_ylim(0, 1)
-            ax.legend(fontsize=8 if kind == "paper" else 12)
-            ax.set_title("Opus game by game" if kind == "slide" else "")
-            fg.tight_layout(); save(fg, OUT / f"opus_games_{kind}.{'pdf' if kind == 'paper' else 'png'}")
-
 
 
 def ufa():
