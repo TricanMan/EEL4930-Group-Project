@@ -290,3 +290,17 @@ class PullRules(unittest.TestCase):
             row=a['history'][pull['start_turn']-1]
             self.assertEqual(row['hold_counter'],0)
             self.assertEqual(row['thrower'],pull['landing'])
+
+class DominatorCoach(unittest.TestCase):
+    def test_dominator_game_is_legal_and_defends_like_scripted(self):
+        g=f.game('Dominator','Scripted',1700,None,target=3,pressure=.1)
+        self.assertTrue(g['finished'])
+        prev=None
+        for h in g['history']:
+            self.assertTrue(u.unique(h['o'],h['d']))
+            if h['coach']=='Dominator' and h['side']==0:
+                self.assertIn('read',h['action_names'])
+                if h['hold_counter']==2:self.assertIsNotNone(h['receiver'])
+            if h['coach']=='Dominator' and h['side']==1:self.assertIn('modes',h['action_names'])
+        # Same seed, same game.
+        self.assertEqual(g,f.game('Dominator','Scripted',1700,None,target=3,pressure=.1))
