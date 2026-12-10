@@ -23,7 +23,7 @@ lew@ufl.edu}}
 \maketitle
 
 \begin{abstract}
-We compare a coach solved with formal methods, a hand-designed expert playbook and a large language model coach in a turn-based 3v3 ultimate frisbee simulator fitted to 84,099 professional throws. The solved coach abstracts the $\sim\!10^{13}$-state game to $182{,}250$ states, treats each possession as a two-player stochastic reachability game, and computes the scoring probability with max--min value iteration and the positive and almost-sure regions with attractor computations. It beats a scripted baseline in 37 of 40 games. The playbook coach, a three-person Dominator set written as a fixed read order and never solved, beats the solved coach in 25 of 40 games and the baseline in 39 of 40. Claude Opus, given only a sketch of the field and the legal moves, splits 10 games with the solved coach (5--5, 36--39 in points) and beats the baseline 7--3. The Calculator's solved values are accurate near the end-zone but optimistic far from it, by about 0.15 deep in the field, which locates the cost of the abstraction.
+We compare a coach solved with formal methods, a hand-designed expert playbook and a large language model coach in a turn-based 3v3 ultimate frisbee simulator fitted to 84,099 professional throws. The solved coach abstracts the $\sim\!10^{13}$-state game to $182{,}250$ states, treats each possession as a two-player stochastic reachability game, and computes the scoring probability with max--min value iteration and the positive attractor $\mathrm{PosAttr}(F)$ and the almost-sure region with attractor computations. It beats a scripted baseline in 37 of 40 games. The playbook coach, a three-person Dominator set written as a fixed read order and never solved, beats the solved coach in 25 of 40 games and the baseline in 39 of 40. Claude Opus, given only a sketch of the field and the legal moves, splits 10 games with the solved coach (5--5, 36--39 in points) and beats the baseline 7--3. The Calculator's solved values are accurate near the end-zone but optimistic far from it, by about 0.15 deep in the field, which locates the cost of the abstraction.
 \end{abstract}
 
 \section{Introduction}
@@ -42,7 +42,7 @@ We model 3v3 ultimate as a turn-based game on a $10\times20$ grid where each squ
 \begin{equation}
 h_j = 0.6\,P\,\max\!\left(0,\,1-\frac{r_j}{3}\right)\left(0.25+0.75\,\frac{1+\cos\theta_j}{2}\right),
 \end{equation}
-$r_j$ is how far the defender is from the receiver, and $\theta_j$ is the angle at the receiver between the defender and the thrower. This means a defender directly in front of the receiver is four times as disruptive as one directly behind. The third factor adds a small amount of risk for each defender standing in the throwing lane. One knob, $P$, scales all of the defensive pressure, and we set $P=0.1$ by calibrating against UFA statistics (Section~IV).
+$r_j$ is how far the defender is from the receiver, and $\theta_j$ is the angle at the receiver between the defender and the thrower. This means a defender directly in front of the receiver is four times as disruptive as one directly behind. The third factor adds a small amount of risk for each defender standing in the throwing lane. One knob, $P$, scales all of the defensive pressure, and we set $P=0.1$ by calibrating against UFA statistics (Section~\ref{sec:calib}).
 
 \textbf{UFA data.} The distance term is a logistic regression fit by maximum likelihood to 84{,}099 throws with recorded endpoints from 157 games of the 2025 UFA season~\cite{ufa}, with $d$ in yards:
 \begin{equation}
@@ -81,13 +81,13 @@ All & 84{,}099 & 94.1\% & -- \\
 
 \textbf{Points and games.} A catch in rows 17--19 scores a point. The scoring team then pulls. The receiving team picks up the disc on rows 2--3, while the defenders run down the field three squares per beat for about four beats, following a scripted rule. Games are played to 10 points (5 in games with the LLM), and which team receives first alternates from game to game.
 
-\textbf{Model.} Formally, the game is a two-player, zero-sum, turn-based stochastic game $\mathcal G=(S,S_{\mathrm{off}},S_{\mathrm{def}},A,T,\mathit{Goal})$~\cite{shapley1953}. A state $s\in S$ holds the six positions, which player holds the disc, the hold count and the side to move; $S_{\mathrm{off}}$ and $S_{\mathrm{def}}$ are the states where the offense and the defense move. $A(s)$ is the set of joint moves of the side to move, and $T(s'\mid s,a)$ is given by the movement rules and the catch model above. $\mathit{Goal}\subseteq S$ is the set of states just after a catch in the end-zone, and a turnover moves the game to an absorbing losing state $\mathit{lose}$.
+\textbf{Model.} Formally, the game is a two-player, zero-sum, turn-based stochastic game $\mathcal G=(S,S_{\mathrm{off}},S_{\mathrm{def}},A,T,F)$~\cite{shapley1953}. A state $s\in S$ holds the six positions, which player holds the disc, the hold count and the side to move; $S_{\mathrm{off}}$ and $S_{\mathrm{def}}$ are the states where the offense and the defense move. $A(s)$ is the set of joint moves of the side to move, and $T(s'\mid s,a)$ is given by the movement rules and the catch model above. The target set $F\subseteq S$ is the set of states just after a catch in the end-zone, and a turnover moves the game to an absorbing losing state $\mathit{lose}$.
 
-\textbf{Problem.} Within one possession, the offense's objective is the reachability property $\Diamond\,\mathit{Goal}$. For strategies $\sigma$ of the offense and $\tau$ of the defense, let $\Pr^{\sigma,\tau}_s(\Diamond\,\mathit{Goal})$ be the probability that the possession starting in $s$ scores. The value of the game is
+\textbf{Problem.} Within one possession, the offense's objective is the reachability property $\Diamond\,F$. For strategies $\sigma$ of the offense and $\tau$ of the defense, let $\Pr^{\sigma,\tau}_s(\Diamond\,F)$ be the probability that the possession starting in $s$ scores. The value of the game is
 \begin{equation}
-V^*(s)=\max_{\sigma}\min_{\tau}\Pr^{\sigma,\tau}_s(\Diamond\,\mathit{Goal}),
+V^*(s)=\max_{\sigma}\min_{\tau}\Pr^{\sigma,\tau}_s(\Diamond\,F),
 \end{equation}
-and we also ask for the positive winning region $\{s: \exists\sigma\,\forall\tau,\ \Pr^{\sigma,\tau}_s(\Diamond\,\mathit{Goal})>0\}$ and the almost-sure winning region $\{s:\exists\sigma\,\forall\tau,\ \Pr^{\sigma,\tau}_s(\Diamond\,\mathit{Goal})=1\}$. The game has about $10^{13}$ states, which is too many to solve directly, so we solve an abstraction of it (Section~III) and play the resulting strategy in the real game. Our question is how this solved coach compares with an LLM coach that sees the exact state and a scripted baseline when they play each other, and how well the abstract value predicts real scoring.
+and we also ask for the positive attractor $\mathrm{PosAttr}(F)=\{s: \exists\sigma\,\forall\tau,\ \Pr^{\sigma,\tau}_s(\Diamond\,F)>0\}$ and the almost-sure winning region $\{s:\exists\sigma\,\forall\tau,\ \Pr^{\sigma,\tau}_s(\Diamond\,F)=1\}$. The game has about $10^{13}$ states, which is too many to solve directly, so we solve an abstraction of it (Section~III) and play the resulting strategy in the real game. Our question is how this solved coach compares with a hand-designed playbook, an LLM coach that sees the exact state and a scripted baseline when they play each other, and how well the abstract value predicts real scoring.
 
 \section{Methods}
 Every coach plays the same game through the same interface: given the positions, the marks and the hold count, it returns each player's next square and, on offense, whether to throw and to whom. We built the simulator, the Calculator, the Dominator playbook, the LLM coach and the scripted baseline.
@@ -99,18 +99,18 @@ Every coach plays the same game through the same interface: given the positions,
 
 \textbf{Transitions.} We estimate the abstract game's transition probabilities by simulation instead of working them out by hand. For each abstract state we sample 4 real positions that match it, try every action in the real game, and record which abstract states they lead to. This gives us sparse transition matrices for the abstract game.
 
-\textbf{Objective.} We treat each possession as a reachability game: the offense wants to reach the target set $\mathit{Goal}$ (a catch in the end-zone) before a turnover, which is a losing sink. The value $V(s)$ of an abstract state is the probability that the offense reaches $\mathit{Goal}$ when the offense maximizes it and the defense minimizes it. There is no discount and no reward other than reaching $\mathit{Goal}$. Every throw can fail and the thrower must throw within three turns, so every possession ends with probability 1.
+\textbf{Objective.} We treat each possession as a reachability game: the offense wants to reach the target set $F$ (a catch in the end-zone) before a turnover, which is a losing sink. The value $V(s)$ of an abstract state is the probability that the offense reaches $F$ when the offense maximizes it and the defense minimizes it. There is no discount and no reward other than reaching $F$. Every throw can fail and the thrower must throw within three turns, so every possession ends with probability 1.
 
-\textbf{Solution.} We compute $V$ with value iteration for maximal reachability probability, extended to two players in the same way the game attractor extends reachability to games: in states where the offense moves we take the maximum over actions, and in states where the defense moves we take the minimum,
+\textbf{Solution.} We compute $V$ with MaxSat value iteration (max-reachability), extended to two players in the same way the game attractor extends reachability to games: in states where the offense moves we take the maximum over actions, and in states where the defense moves we take the minimum,
 \begin{equation}
 \begin{aligned}
 V_{k+1}(s)&=\operatorname*{max/min}_{a}\sum_{s'}\hat T(s'\mid s,a)\,V_k(s'),\\
-V_k(\mathit{Goal})&=1,\qquad V_k(\mathit{lose})=0 .
+V_k(F)&=1,\qquad V_k(\mathit{lose})=0 .
 \end{aligned}
 \end{equation}
-Starting from $V_0=0$, $V_k(s)$ is the best probability of scoring within $k$ steps, so it increases to the reachability value~\cite{condon1992,baier2008}. We stop when no value changes by more than $10^{-7}$.
+Starting from $V_0=0$, $V_k(s)$ is the best probability of scoring within $k$ steps, so it increases to the reachability value~\cite{condon1992,baier2008}. We stop when no value changes by more than $10^{-7}$. The standard MaxSat formulation first makes the almost-sure attractor $\mathrm{Attr}(F)$ absorbing, rewards one-step entry into it and solves with $\gamma=1$; our almost-sure region is empty, so $\mathrm{Attr}(F)=F$, and that formulation reduces to exactly this iteration with $V(F)=1$ and $V(\mathit{lose})=0$.
 
-\textbf{Qualitative regions.} On the same abstract game we also compute two qualitative regions, with the defense as the adversary. The positive region, where the offense can score with positive probability whatever the defense does, is the game attractor of $\mathit{Goal}$ on the graph of transitions with nonzero probability. The almost-sure region is the almost-sure attractor, the nested fixpoint built from $\mathrm{APre}(X,Y)$: the offense needs some action, and the defense is held to all of its actions, that stays inside $Y$ with probability 1 and reaches $X$ with positive probability.
+\textbf{Qualitative regions.} On the same abstract game we also compute two qualitative regions, with the defense as the adversary. The positive attractor $\mathrm{PosAttr}(F)$, the states where the offense can score with positive probability whatever the defense does, is the game attractor of $F$ on the graph of transitions with nonzero probability. The almost-sure region is the almost-sure attractor, the nested fixpoint built from $\mathrm{APre}(X,Y)$. $\mathrm{APre}$ is defined for one-player MDPs, and its two-player form is our extension, in the same way as the max/min extension of value iteration above: at offense states some action, and at defense states every action, must stay inside $Y$ with probability 1 and reach $X$ with positive probability.
 
 \textbf{Scalability.} Solving the real game directly is not possible: it has about $10^{13}$ positions. The abstraction is what makes value iteration and the attractor computations feasible, since the abstract game has $182{,}250$ states and each value-iteration pass is a set of sparse matrix--vector products. Shrinking to 2v2 would make an exact solution possible, but then the solved coach would see the true state, and the comparison with the other coaches would no longer test what an abstraction leaves out.
 
@@ -133,6 +133,7 @@ The LLM keeps one session per game: it sees its earlier turns in that game and i
 The Scripted coach follows a fixed set of rules. On offense, the receivers cut forward into open space. The thrower throws to the best forward target if its catch chance is at least 0.65 and holds otherwise, and throws to the best available target when it is forced to throw. On defense, each defender plays tight in front of their mark and poaches when their mark is more than 7 squares from the disc (deep when near the end-zone), and the mark doubles when the receivers bunch up near the thrower.
 
 \subsection{Calibration}
+\label{sec:calib}
 We pick the pressure knob $P$ with a grid search over $P\in\{0.1,0.2,0.35,0.5\}$. At each value, we play 20 games to 10 of the Calculator against itself and measure the squared relative error against 2025 UFA statistics~\cite{ufa}. At $P=0.1$, the simulation has a 93.0\% completion rate (UFA: 94.1\%), the receiving team scores 55.1\% of points (53.5\%), there are 0.58 turnovers per point (0.82), and there are 5.8 passes per goal (8.3). $P=0.1$ is the smallest value we tried, so the best fit may lie lower, and the simulation still has fewer turnovers and shorter scoring possessions than UFA play.
 
 
@@ -144,7 +145,7 @@ Both team members contributed equally. Harrison Chojnowski focused on the LLM co
 
 \section{Results and Discussion}
 \subsection{Solving the abstract game}
-Value iteration converges in 183 iterations to a tolerance of $10^{-7}$ (about 2 minutes to build the model and 4 to solve it). From a pull, the solved probability that the receiving team scores the possession is $0.66$. The positive region is all $182{,}250$ states and the almost-sure region is empty: every throw can be dropped or intercepted, so no strategy scores with certainty, and only the quantitative value separates good positions from bad ones.
+Value iteration converges in 183 iterations to a tolerance of $10^{-7}$ (about 2 minutes to build the model and 4 to solve it). From a pull, the solved probability that the receiving team scores the possession is $0.66$. The positive attractor $\mathrm{PosAttr}(F)$ is all $182{,}250$ states and the almost-sure region is empty: every throw can be dropped or intercepted, so no strategy scores with certainty, and only the quantitative value separates good positions from bad ones.
 
 \subsection{Round robin}
 \begin{table}[t]
